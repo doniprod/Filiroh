@@ -1,0 +1,321 @@
+﻿FILIROH   |   Mode d’emploi   |   Version 0.6.2 pour Windows 64 bits
+=================================================================
+
+1. Se retrouver à deux
+-----------------------
+
+• Chacun extrait le ZIP sur son PC et ouvre Filiroh.exe. Aucun compte en ligne
+  à créer. Chaque profil possède son propre identifiant.
+• Choisissez un pseudo, puis un mode de connexion et cliquez sur Commencer.
+  Le mode local seul est présélectionné. Pour discuter à distance, choisissez
+  tous les deux « Réseau local et Internet ». Cliquez sur votre pseudo en bas
+  à gauche pour modifier ce choix par la suite.
+• Si Windows vous interroge sur le pare-feu, vérifiez quel exécutable apparaît
+  dans la demande. Sur votre Wi-Fi domestique de confiance, les communications
+  entrantes de Filiroh sur le réseau privé facilitent les connexions directes.
+  Ne désactivez pas le pare-feu. Cette version ne porte pas de signature éditeur.
+
+Pour inviter un ami, une seule demande suffit.
+
+  1. Camille clique sur « Mon identifiant », puis sur « Copier mon identifiant ».
+     Elle vous transmet ce code de 64 caractères par un canal de confiance.
+  2. Cliquez sur « Ajouter un ami » ou sur le bouton représentant une personne
+     avec un +. Collez le code et cliquez sur « Envoyer une demande ».
+  3. Camille ouvre votre demande reçue. Elle vérifie avec vous l’identifiant
+     affiché, puis clique sur « Accepter ». Votre pseudo seul ne prouve pas
+     votre identité. Un contact accepté peut vous écrire et proposer des fichiers.
+
+Sur le même Wi-Fi, « Ajouter un ami » affiche aussi les appareils à proximité.
+Comparez le code avant de choisir celui de votre ami avec le +. Si la liste est
+vide, demandez-lui « Mon identifiant » puis « Copier le code Wi-Fi ». Ce code
+complémentaire contient ses adresses réseau locales. Il peut changer à chaque
+ouverture de Filiroh. Pour le mettre à jour, collez le nouveau code dans
+« Ajouter un ami », même si la personne est déjà enregistrée.
+
+2. Discuter
+-----------
+
+Cliquez sur le nom d’un ami, écrivez en bas, puis appuyez sur Entrée.
+Maj + Entrée ajoute une ligne. Le bouton avion en papier envoie aussi le message.
+L’horloge indique un envoi en attente. La coche indique que le message est
+arrivé sur l’autre appareil. Elle ne confirme pas sa lecture.
+
+Vous pouvez rédiger un message si l’ami est hors ligne. Filiroh le conserve sur
+votre PC et le transmet quand les deux applications sont ouvertes et connectées.
+Fermer la fenêtre arrête les échanges. Aucun serveur de messagerie ne fait
+suivre les messages quand votre PC est éteint.
+
+Ctrl + K recherche un ami, une discussion ou une liste de diffusion. Ctrl + F
+recherche dans les messages chargés.
+Le dossier dans l’en-tête filtre les fichiers. Utilisez « Charger les messages
+précédents » pour remonter plus loin, jusqu’aux 2 000 derniers éléments.
+
+Ma photo et la rubrique « À propos »
+
+Cliquez sur votre pseudo en bas à gauche pour ouvrir « Mon profil ».
+Vous pouvez aussi ajouter une photo dès le premier démarrage.
+
+  1. Cliquez sur « Ajouter une photo ». Choisissez une image JPEG, PNG
+     ou WebP de 20 Mio et 40 mégapixels maximum.
+  2. Vérifiez le cadrage au centre de la photo puis cliquez sur « Enregistrer »
+     ou, au premier démarrage, « Commencer ». Fermer les options avant
+     d’enregistrer annule le changement.
+  3. Pour la changer ou revenir aux initiales, cliquez sur « Modifier la photo »
+     ou « Retirer », puis « Enregistrer ».
+
+Seule une miniature carrée de 160 pixels est transmise. Vos amis acceptés et
+les membres admis dans vos discussions peuvent la voir. Une demande d’amitié
+seule ne donne pas accès à la photo. Une modification ou un retrait apparaît
+chez chacun lors de la prochaine synchronisation avec votre appareil.
+
+« À propos », à côté de « Thème », indique la version de Filiroh et les
+raccourcis de recherche. Cliquez de nouveau pour replier la rubrique.
+
+Changer les couleurs
+
+Cliquez sur votre pseudo en bas à gauche puis sur « Thème ». Cliquez sur
+une miniature pour voir le résultat. « Appliquer » mémorise votre choix.
+« Annuler » ou Échap rétablit le thème précédent.
+
+  Clairs    Lagon, Rivage, Lavande, Verger, Argile
+  Sombres   Minuit, Boréale, Prune, Ambre, Graphite
+
+3. Envoyer et recevoir
+----------------------
+
+Envoyer des fichiers et des dossiers
+
+• Ouvrez la conversation ou la liste de diffusion. Depuis l’Explorateur
+  Windows, glissez jusqu’à 32 fichiers ou dossiers sur la zone où vous
+  écrivez. Un cadre apparaît. Relâchez, vérifiez les noms et les destinataires
+  puis confirmez. Votre brouillon de message reste disponible.
+• Si le pointeur affiche un sens interdit, fermez la version précédente,
+  ouvrez la 0.6.2 normalement puis refaites le geste depuis l’Explorateur
+  Windows dans une conversation ouverte. Le dépôt ne lance aucun envoi avant
+  votre confirmation.
+• Vous pouvez aussi cliquer sur le dossier à côté du trombone pour choisir
+  un ou plusieurs dossiers. En privé, le trombone propose les fichiers
+  à votre ami dès que vous validez le sélecteur Windows.
+• Utilisez Filiroh 0.6 ou plus récent sur chaque PC pour envoyer et recevoir
+  des dossiers. Chaque dossier apparaît dans un seul message. Par exemple,
+  « Photos » arrive sous forme de dossier « Photos » avec ses sous-dossiers,
+  même vides. Vous n’avez rien à compresser ou à extraire.
+• Vérifiez le contenu avant de confirmer. Les fichiers masqués sont inclus.
+  Les liens et jonctions sont refusés. Les limites par dossier sont de
+  100 000 éléments, 64 niveaux et 16 Mio pour l’index des chemins et empreintes.
+• Gardez Filiroh ouvert et les originaux à leur emplacement, sans modifier
+  leur contenu, jusqu’à la fin des téléchargements. Un dossier qui a changé
+  doit être proposé de nouveau. Aucune copie ZIP n’est créée chez l’expéditeur.
+• Depuis la version 0.6.1, le PC qui reçoit le dossier n’a besoin que de
+  la place des fichiers, avec une marge pour l’index et le fonctionnement
+  du disque. Pensez à laisser plus de marge si le dossier contient beaucoup
+  de très petits fichiers. L’expéditeur peut garder la version 0.6.0.
+• Pendant la réception, laissez les éléments temporaires .filiroh-… en place.
+  Ils permettent de reprendre le transfert, même après avoir fermé Filiroh.
+  Les anciennes réceptions 0.6.0 sont converties à la reprise. Cette étape
+  peut prendre quelques instants sur un gros dossier.
+• Filiroh vérifie les fichiers puis affiche le dossier complet.
+  Si un dossier « Photos » existe déjà, le nouveau s’appellera « Photos (1) ».
+  Le contenu des deux dossiers reste séparé.
+
+Choisir où enregistrer les fichiers
+
+• En haut, à côté du nom de votre ami ou de la discussion, cliquez sur la
+  flèche de téléchargement puis « Modifier… ». Sélectionnez un dossier dans
+  Windows. Les prochains téléchargements de cette conversation y arriveront.
+• « Ouvrir » affiche ce dossier dans l’Explorateur. « Utiliser le dossier par
+  défaut » supprime le choix particulier pour cette conversation.
+• Cliquez sur votre pseudo pour changer le dossier par défaut de ce PC,
+  initialement Téléchargements\Filiroh. Vous pouvez rétablir le dossier
+  d’origine. Les fichiers déjà enregistrés restent à leur emplacement.
+  Les transferts commencés, même en pause, gardent leur destination initiale.
+
+Suivre la réception ou l’envoi
+
+• « Accepter » télécharge le fichier ou le dossier au complet. « Refuser »
+  décline la proposition.
+  Acceptez uniquement ce que vous attendez. Un transfert intact ne garantit
+  pas un fichier inoffensif. Un fichier ZIP reçu reste fermé. Pour en
+  extraire le contenu, utilisez « Extraire tout » dans l’Explorateur.
+• Pour profiter de toutes les améliorations de vitesse, installez la version
+  0.6.2 sur les deux PC. Aucun réglage supplémentaire n’est nécessaire.
+  Le débit peut varier selon le Wi-Fi et la connexion de chacun. Sur Internet,
+  un relais peut limiter le débit même quand les deux PC sont rapides.
+• Pendant le transfert, le débit en Ko/s ou Mo/s apparaît sous le nom du
+  fichier ou du dossier. Il est calculé sur les deux dernières secondes
+  de données utiles. La taille d’un dossier inclut son index de transfert.
+  La vérification du fichier ne compte pas. Un petit fichier peut arriver
+  avant la première mesure. Le bouton dossier en haut filtre les fichiers.
+• Dans une discussion, plusieurs envois simultanés du même fichier affichent
+  un débit total. « Relais » indique les données transmises entre membres
+  par le créateur. Dans une liste de diffusion, dépliez l’envoi pour voir
+  le débit de chaque destinataire.
+• Pendant la réception, « Pause » conserve la partie déjà reçue. Après une
+  interruption, cliquez sur « Reprendre » une fois l’ami reconnecté.
+  L’expéditeur peut annuler le partage en cours. Les copies déjà reçues
+  restent chez l’ami.
+• À la fin, cliquez sur « Voir dans le dossier ». En cas de doublon, un
+  numéro est ajouté au nom. Aucun fichier ne se lance automatiquement.
+
+4. Diffusion privée à un groupe ou à un sous-groupe
+------------------------------------------
+
+Créez vos propres listes de diffusion sur ce PC. Chaque personne reçoit votre
+envoi dans sa conversation privée. Elle ne voit ni le nom du groupe ni les autres
+destinataires. Sa réponse vous parvient uniquement à vous.
+
+  1. Dans la colonne de gauche, cliquez sur le + de « Listes de diffusion ».
+     Écrivez « Travail », laissez « Aucun · Groupe principal » comme parent
+     et cliquez sur « Créer le groupe ». Faites de même pour « Amis ».
+  2. Cliquez sur « Travail », puis sur « + Sous-groupe ». Nommez-le
+     « Technique », cochez ses membres et cliquez sur « Créer le groupe ».
+     Vous pouvez aussi créer « Comptabilité » dans « Travail » et « Week-end »
+     dans « Amis ». Chaque sous-groupe peut à son tour contenir des groupes.
+  3. Pour joindre toute l’équipe, ouvrez « Travail ». Laissez cochée l’option
+     « Inclure les sous-groupes ». Décochez-la pour vous limiter aux membres
+     directs. Pour écrire uniquement à « Technique », ouvrez ce sous-groupe.
+  4. Écrivez un message et appuyez sur Entrée, ou utilisez le trombone pour
+     choisir des fichiers. Vous pouvez aussi glisser des dossiers dans la zone de saisie.
+     Dans « Vérifier l’envoi », décochez au besoin certaines personnes, puis
+     cliquez sur « Envoyer à … ». Ce choix ne modifie pas le groupe. Un ami qui
+     figure dans plusieurs sous-groupes reçoit une seule copie de chaque envoi.
+  5. Sous « Envois du groupe », cliquez sur l’envoi pour voir le détail par ami.
+     Le compteur indique le nombre de livraisons terminées. Chaque ami peut
+     accepter ou refuser le fichier indépendamment. Cliquez sur son nom pour
+     ouvrir sa conversation. Gardez les originaux disponibles pour les personnes
+     en attente. Filiroh affiche les 100 derniers envois du groupe.
+
+Cliquez sur le crayon pour renommer un groupe, changer son parent ou modifier
+les membres directs. Vous pouvez créer un groupe vide pour y ranger uniquement
+des sous-groupes. Un ami peut appartenir à plusieurs groupes à la fois.
+
+« Supprimer » retire le groupe, ses sous-groupes et leur suivi sur ce PC.
+Vos contacts et vos conversations privées sont conservés. Une modification
+ou une suppression ne change pas les destinataires des envois déjà confirmés.
+Pour annuler un transfert en cours, ouvrez la conversation correspondante.
+
+5. Discuter tous ensemble
+--------------------------
+
+Dans une discussion de groupe, chacun peut écrire et partager des fichiers dans
+le même fil. Pour envoyer des copies privées et recevoir des réponses séparées,
+utilisez les listes de diffusion décrites à la section 4.
+
+Pour créer une discussion
+
+  1. Chaque participant ouvre Filiroh, de préférence en version 0.6.2. Seul
+     le créateur doit déjà être ami avec toutes les personnes qu’il invite.
+  2. À gauche, sous « Discussions de groupe », cliquez sur « Créer une
+     discussion » ou sur le +. Donnez-lui un nom, par exemple « Week-end au
+     lac », cochez vos amis puis cliquez sur « Créer et inviter ». Vous pouvez
+     inviter jusqu’à 63 amis dans une même discussion.
+  3. Vous pouvez aussi partir d’une liste de diffusion. Ouvrez par exemple
+     « Travail » ou son sous-groupe « Technique ». Choisissez si vous voulez
+     inclure les sous-groupes, puis cliquez sur « Créer une discussion »
+     (icône de bulle sur une petite fenêtre). Vérifiez le nom et les invités.
+     Les deux listes de personnes évolueront ensuite indépendamment. Les
+     envois privés précédents ne sont jamais ajoutés à la discussion.
+
+Pour participer
+
+  • Ouvrez l’invitation, vérifiez qui vous invite et choisissez « Rejoindre la
+    discussion » ou « Refuser ». Après acceptation, vous verrez les échanges
+    publiés depuis votre invitation. Les membres et les invités peuvent voir
+    le pseudo et l’identifiant des personnes qui ont accepté.
+  • Écrivez dans « Répondre à tout le monde… » et appuyez sur Entrée. Tous les
+    membres recevront votre message avec votre pseudo. Pour répondre en privé
+    à un ami, ouvrez son nom dans « Conversations ».
+  • Déposez des fichiers ou dossiers dans la zone d’écriture et cliquez sur
+    « Partager ». Chacun choisit de télécharger ou de refuser le fichier.
+    Le refus concerne uniquement votre copie. Vous pouvez le télécharger plus
+    tard tant que l’auteur le partage. Le dossier dans l’en-tête filtre les
+    fichiers du fil. Seul l’auteur peut arrêter son partage.
+  • Cliquez sur le titre ou l’icône des participants pour consulter les membres.
+    Le créateur peut choisir « Modifier » pour renommer la discussion, inviter
+    d’autres amis ou décocher une personne afin de lui retirer l’accès.
+
+Discuter sans le créateur
+
+  • Vous aviez déjà une discussion en version 0.3 ? Chacun lance la version
+    0.6.2 dans son nouveau dossier après avoir fermé l’ancienne. Gardez votre
+    profil. Chaque membre doit retrouver le créateur en ligne une première fois
+    pour recevoir la liste actualisée. Inutile de recréer la discussion.
+  • Pour un nouveau groupe, le créateur reste connecté le temps de valider
+    les inscriptions. Attendez que les autres membres apparaissent dans le
+    détail de la discussion. Cliquez sur le titre pour consulter les liaisons.
+  • Le créateur peut ensuite fermer Filiroh. Écrivez ou partagez un fichier
+    comme d’habitude. Les membres admis se connectent entre eux en Wi-Fi
+    ou par Internet, sans avoir à s’ajouter comme amis. Pour échanger à
+    distance, activez « Réseau local et Internet » sur les deux appareils.
+  • Le détail indique les membres joignables depuis votre PC. « Direct »
+    désigne une liaison entre appareils. « Relais » indique un passage par
+    un relais Iroh. En cas de difficulté en Wi-Fi, vérifiez que le réseau
+    autorise la découverte et les communications entre appareils. Si besoin,
+    le créateur peut encore faire suivre les échanges quand il est connecté.
+  • Si personne n’est joignable, vos messages restent en attente sur ce PC.
+    Gardez Filiroh ouvert ou relancez-le quand un membre est en ligne. Un autre
+    membre peut transmettre un message déjà reçu au retour du créateur.
+    Un même message apparaît une seule fois.
+  • Pour récupérer un fichier, laissez Filiroh ouvert chez son auteur et
+    chez le destinataire. L’auteur garde son original intact au même endroit.
+    En cas de coupure, cliquez sur « Reprendre ». Les copies téléchargées par
+    les autres membres ne sont pas redistribuées automatiquement.
+
+Quitter ou fermer
+
+  • « Quitter la discussion » arrête votre participation et vos partages.
+    Seul le créateur peut administrer le groupe ou le fermer pour tout le
+    monde. Les PC isolés continuent d’utiliser leur dernière liste connue.
+    Un retrait ou une fermeture prend effet sur chacun dès qu’il reçoit la
+    mise à jour. Pour retirer un accès, laissez le créateur et les membres
+    connectés le temps de la synchronisation.
+  • « Supprimer de ce PC » efface uniquement votre historique de la discussion
+    quittée ou fermée. Les fichiers déjà enregistrés restent sur disque.
+
+6. Confidentialité et gestion des contacts
+-------------------------------------------
+
+Si vous créez une discussion, retirer ou bloquer un ami lui retire aussi
+l’accès à vos discussions. Si vous êtes invité, retirer ou bloquer le créateur
+ferme ses discussions sur votre PC.
+
+Le nom du contact ou le bouton d’information ouvre ses détails. « Bloquer »
+arrête les échanges et masque la discussion. Le déblocage, accessible dans
+votre profil, efface cet historique local. « Supprimer le contact et l’historique »
+ne supprime ni les fichiers reçus ni les copies présentes sur l’autre PC.
+
+Iroh chiffre chaque connexion, y compris via un relais Internet. Dans une
+discussion de groupe, les membres peuvent lire les messages et le créateur
+peut lire les données des fichiers qu’il relaie. Sur le
+réseau local, la découverte annonce l’identifiant public et les adresses
+locales. En mode Internet, les services de découverte et de relais Iroh
+traitent aussi des informations de connexion. Il ne s’agit pas d’un service
+d’anonymat. Les relais publics ont des limites de débit et de disponibilité.
+
+Le dossier %LOCALAPPDATA%\Filiroh contient le profil de ce compte Windows.
+La clé privée est protégée par Windows. Les messages, contacts, groupes, chemins
+et fichiers restent lisibles localement. Ne partagez jamais le dossier du profil.
+Le ZIP de distribution suffit à vos amis. Pour mettre l’application à jour,
+fermez l’ancienne version, puis lancez Filiroh.exe dans le nouveau dossier.
+Votre profil, vos contacts et votre historique sont repris automatiquement.
+
+7. Si la connexion ne se fait pas
+----------------------------------
+
+• Vérifiez que vous utilisez la même version, que les deux fenêtres restent
+  ouvertes et que la demande a été acceptée. Une demande peut attendre la
+  reconnexion du destinataire.
+• Sur un réseau invité, le routeur peut empêcher les appareils de communiquer.
+  Essayez le code Wi-Fi actualisé sur un réseau privé où les appareils peuvent
+  se joindre. Le mode local fonctionne sur Wi-Fi ou Ethernet avec adresses
+  privées. Plusieurs cartes réseau et les réseaux privés virtuels peuvent
+  influer sur le chemin disponible.
+• À distance, vérifiez le mode des deux côtés. Depuis le profil, consultez
+  « État du réseau ». Un relais déconnecté peut empêcher un premier contact.
+  La ligne sous le nom de l’ami indique la connexion directe ou le relais.
+• Si le transfert est interrompu, vérifiez l’espace libre, l’accès au dossier
+  de réception et la présence de l’original chez l’expéditeur. Si l’original
+  a changé, demandez une nouvelle proposition.
+• Si la fenêtre ne s’ouvre pas, vérifiez que le moteur Microsoft Edge
+  WebView2 Runtime est installé. Microsoft propose le programme Evergreen
+  sur https://developer.microsoft.com/fr-fr/microsoft-edge/webview2/

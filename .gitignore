@@ -1,0 +1,15 @@
+/target/
+/dist/
+/apercus/
+/node_modules/
+*.log
+
+# Profils locaux et réceptions en cours
+filiroh.sqlite3*
+instance.lock
+WebView2/
+Reçus/
+Envois/
+.filiroh-*.part
+.env
+.env.*

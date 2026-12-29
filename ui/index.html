@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Filiroh</title>
+  <script src="themes.js"></script>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="themes.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <symbol id="brand" viewBox="0 0 48 48">
+        <rect width="48" height="48" rx="13" fill="var(--mine,#105750)"/>
+        <path fill="#fff9e9" d="M6 22 40 8 31 39 21 29 15 34 16 26Z"/>
+        <path fill="#ffad70" d="M15 34 16 26 40 8 21 29Z"/>
+        <path fill="#de7246" d="M15 34 21 29 19 27Z"/>
+      </symbol>
+      <linearGradient id="sky" x2="0" y2="1">
+        <stop stop-color="#155b58"/>
+        <stop offset=".42" stop-color="#4f9387"/>
+        <stop offset=".72" stop-color="#f8cb92"/>
+        <stop offset="1" stop-color="#f9aa76"/>
+      </linearGradient>
+      <linearGradient id="water" x2=".16" y2="1">
+        <stop stop-color="#f8e7b5"/>
+        <stop offset=".42" stop-color="#8ec2ac"/>
+        <stop offset="1" stop-color="#378981"/>
+      </linearGradient>
+      <path id="pine" d="M0 0-5 19-2 17-9 33-5 30-13 47-8 43-17 63-2 59-2 68 2 68 2 59 17 63 8 43 13 47 5 30 9 33 2 17 5 19Z"/>
+      <path id="spark" fill="currentColor" d="M0-10Q1-1 7 0 1 1 0 10-1 1-7 0-1-1 0-10Z"/>
+      <g id="cabin">
+        <path fill="#833f34" d="M1 23 14 7 59 23 59 44 1 44Z"/>
+        <path fill="#f3a05f" d="M0 23 14 5 29 23 29 44 0 44Z"/>
+        <path fill="#173f3d" d="M-5 25 14 1 47 1 65 25 29 25 14 7 0 25Z"/>
+        <path fill="#342e28" d="M10 30h8v14h-8z"/>
+        <path fill="#ffdd8e" d="M34 30h8v9h-8zM47 30h8v9h-8zM11 17h6v6h-6z"/>
+        <path stroke="#173f3d" stroke-width="5" d="M39 9V-4"/>
+        <path stroke="#ffe6cb" stroke-width="2" fill="none" opacity=".7" d="M39-7c0-7 9-6 7-14s8-9 8-14"/>
+      </g>
+      <symbol id="landscape" viewBox="0 0 500 510">
+        <path fill="url(#sky)" d="M0 0H500V510H0Z"/>
+        <circle cx="348" cy="235" r="85" fill="#ffd699" opacity=".18"/>
+        <circle cx="348" cy="235" r="70" fill="#ffca83"/>
+        <circle cx="348" cy="235" r="58" fill="#ffdf99"/>
+        <g fill="#ffeacb" opacity=".52">
+          <path d="M0 176h127l-18-5-21-1-20-10-24 2-17-5-27 4z"/>
+          <path d="M396 178h104v-18l-37 5-23 7-19-1zM201 228h123l-24-5-27-1-18-6-21 6zM316 255h121l-40-7-48 5z"/>
+        </g>
+        <g color="#ffe7ad">
+          <use href="#spark" transform="translate(103 88)"/>
+          <use href="#spark" transform="translate(300 174) scale(.8)"/>
+          <use href="#spark" transform="translate(417 87) scale(.6)"/>
+          <use href="#spark" transform="translate(57 146) scale(.55)"/>
+          <use href="#spark" transform="translate(232 50) scale(.52)"/>
+        </g>
+        <path d="M-6 222C35 211 40 124 119 133S164 213 130 187 150 122 227 113" stroke="#fff5d5" stroke-width="2.7" fill="none" stroke-dasharray="6 9" stroke-linecap="round"/>
+        <g transform="translate(177 22) rotate(5 90 60)">
+          <path d="M0 74 190 0 137 151 85 105 53 131 56 94Z" fill="#fff8e4"/>
+          <path d="M53 131 56 94 190 0 85 105Z" fill="#ffa267"/>
+          <path d="M53 131 72 94 85 105Z" fill="#cf6741"/>
+          <path d="M72 94 190 0 137 151Z" fill="#ffeed2"/>
+          <path d="M141 111 137 141 87 101Z" fill="#ffe3bd" opacity=".5"/>
+        </g>
+        <path fill="var(--summit,#75a390)" d="M0 243 56 259 108 224 155 258 201 238 218 247 278 201 339 260 359 253 415 276 500 197V376H0Z"/>
+        <path fill="var(--ridge,#579084)" d="M278 201 262 248 234 278 317 292 339 260Z"/>
+        <path fill="#ffebc1" d="M241 230 278 201 310 233 286 221 289 230 275 215 260 231 262 222Z"/>
+        <path fill="var(--slope,#428075)" d="M0 211 43 239 70 206 91 218 107 203 139 246 156 238 208 282 287 329H0Z"/>
+        <path fill="var(--shadow,#326e66)" d="M0 211 43 239 42 264 90 274 107 203 139 246 156 238 148 280 232 316H0Z"/>
+        <path fill="var(--shadow,#2f746a)" d="M500 180 475 212 454 206 430 247 410 242 387 267 368 264 350 286 314 292 244 336H500Z"/>
+        <path fill="url(#water)" d="M0 317H500V510H0Z"/>
+        <path fill="#ffebba" d="M283 324h111v4H283zM310 335h58v3h-58zM289 344h74v4h-74zM287 358h35v3h-35zM255 370h64v2h-64zM236 387h31v3h-31zM209 408h31v2h-31z"/>
+        <path fill="#d2dfb6" d="M99 361h98v2H99zM157 344h78v3h-78zM273 396h53v2h-53zM185 429h115v3H185zM299 416h67v2h-67zM230 454h44v3h-44z"/>
+        <path fill="var(--lake,#216158)" d="M0 244 59 269 134 305 183 309 285 331H0ZM500 253 454 268 428 296 399 301 351 317H500Z"/>
+        <g fill="var(--lake,#216158)">
+          <use href="#pine" transform="translate(155 284) scale(.42)"/>
+          <use href="#pine" transform="translate(181 275) scale(.58)"/>
+          <use href="#pine" transform="translate(198 292) scale(.44)"/>
+          <use href="#pine" transform="translate(211 299) scale(.34)"/>
+          <use href="#pine" transform="translate(414 266) scale(.57)"/>
+          <use href="#pine" transform="translate(428 271) scale(.5)"/>
+        </g>
+        <path fill="var(--pines,#114f48)" d="M0 312 39 306 105 345 134 352 0 352ZM500 303 465 322 421 338 387 344 354 357 294 379H500Z"/>
+        <use href="#cabin" transform="translate(390 314) scale(.67)"/>
+        <use href="#cabin" transform="translate(46 348) scale(1.13)"/>
+        <g fill="var(--pines,#114f48)">
+          <use href="#pine" transform="translate(465 242) scale(1.5)"/>
+          <use href="#pine" transform="translate(439 288) scale(.8)"/>
+          <use href="#pine" transform="translate(372 293) scale(1.03)"/>
+          <use href="#pine" transform="translate(347 323) scale(.61)"/>
+          <use href="#pine" transform="translate(9 196) scale(2.6)"/>
+          <use href="#pine" transform="translate(56 238) scale(1.85)"/>
+          <use href="#pine" transform="translate(86 277) scale(1.1)"/>
+        </g>
+        <path fill="var(--foothill,#0b443e)" d="M0 346 47 386 119 396 195 408 230 423H0Z"/>
+        <g fill="var(--foothill,#0b443e)">
+          <use href="#pine" transform="translate(134 310) scale(1.42)"/>
+          <use href="#pine" transform="translate(168 358) scale(.84)"/>
+          <use href="#pine" transform="translate(186 379) scale(.58)"/>
+        </g>
+        <path fill="var(--night,#0a3936)" d="M0 405Q81 442 183 462T358 439L500 337V510H0Z"/>
+        <g fill="var(--night,#0a3936)">
+          <use href="#pine" transform="translate(24 297) scale(2.45)"/>
+          <use href="#pine" transform="translate(84 396) scale(.94)"/>
+          <use href="#pine" transform="translate(314 387) scale(1.3)"/>
+          <use href="#pine" transform="translate(362 340) scale(1.8)"/>
+          <use href="#pine" transform="translate(408 309) scale(2.2)"/>
+          <use href="#pine" transform="translate(471 201) scale(3.21)"/>
+        </g>
+      </symbol>
+    </defs>
+  </svg>
+  <div id="app"><div class="loading" role="status">Ouverture de Filiroh…</div></div>
+  <dialog id="modal" aria-labelledby="modal-title"></dialog>
+  <dialog id="theme-picker" aria-labelledby="theme-title"></dialog>
+  <div id="toasts" role="status" aria-live="polite"></div>
+</body>
+</html>
