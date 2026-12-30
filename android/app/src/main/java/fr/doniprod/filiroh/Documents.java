@@ -405,12 +405,30 @@ final class Documents {
         return local;
     }
 
-    static Intent shareFile(Context context, File source) throws IOException {
-        File file = received(context, source, false);
+    // Le gestionnaire Android possède ses propres droits sur le stockage public.
+    // Ne jamais lui donner l'URI privée d'une arborescence.
+    static Intent viewFolder(File folder) {
+        if (!isPublic(folder)) throw new IllegalArgumentException("Dossier privé.");
+        Uri uri = DocumentsContract.buildDocumentUri(STORAGE, FILIROH_ID + "/" + folder.getName());
+        return new Intent(Intent.ACTION_VIEW).setDataAndType(uri, Document.MIME_TYPE_DIR);
+    }
+
+    static Uri receivedUri(Context context, File file, boolean folder) {
         Uri.Builder address = new Uri.Builder().scheme(ContentResolver.SCHEME_CONTENT)
                 .authority(context.getPackageName() + ".received");
-        if (isPublic(file)) address.appendPath("downloads");
-        Uri uri = address.appendPath(file.getName()).build();
+        if (folder) address.appendPath("tree").appendPath(isPublic(file) ? "downloads" : "private");
+        else if (isPublic(file)) address.appendPath("downloads");
+        return address.appendPath(file.getName()).build();
+    }
+
+    static Intent viewFile(Uri uri) {
+        return new Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime(uri.getLastPathSegment()))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    }
+
+    static Intent shareFile(Context context, File source) throws IOException {
+        File file = received(context, source, false);
+        Uri uri = receivedUri(context, file, false);
         Intent send = new Intent(Intent.ACTION_SEND).setType(mime(file.getName()))
                 .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         send.setClipData(ClipData.newRawUri(file.getName(), uri));

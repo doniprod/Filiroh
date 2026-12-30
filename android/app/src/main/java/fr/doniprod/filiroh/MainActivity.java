@@ -47,6 +47,7 @@ public final class MainActivity extends Activity {
     private WifiManager.MulticastLock multicast;
     private JSONObject pending;
     private final UpdateInstaller installer = new UpdateInstaller(this, UPDATES);
+    private final ReceivedViewer viewer = new ReceivedViewer(this, COPIES);
     private File exporting;
     private String selected;
     private long selectedAt;
@@ -176,6 +177,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onDestroy() {
         installer.close();
+        viewer.close();
         if (page != null) {
             ((FrameLayout) page.getParent()).removeView(page);
             page.destroy();
@@ -267,8 +269,17 @@ public final class MainActivity extends Activity {
                 JSONArray response = new JSONArray(Bridge.command(request.toString()));
                 if (!response.isNull(1)) { reply(request, response.toString()); return; }
                 File path = new File(response.getString(0));
-                File received = Documents.received(this, path, path.isDirectory());
-                if (received.isDirectory()) choose(request, received);
+                boolean folder = path.isDirectory();
+                File received = Documents.received(this, path, folder);
+                if (request.optBoolean("open")) {
+                    runOnUiThread(() -> {
+                        if (page == null || isFinishing()) return;
+                        try {
+                            viewer.open(received, folder);
+                            reply(request, "[null,null]");
+                        } catch (IOException failure) { error(request, failure); }
+                    });
+                } else if (folder) choose(request, received);
                 else if (request.optBoolean("save")) saveFile(request, received);
                 else launchExternal(request, Documents.shareFile(this, received));
                 return;

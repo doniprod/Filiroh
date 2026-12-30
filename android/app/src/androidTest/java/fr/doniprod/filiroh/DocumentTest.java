@@ -47,6 +47,7 @@ final class DocumentTest {
             selectionResult();
             receivedPaths(isolated, root);
             sharing(target, isolated);
+            viewing(target);
             if (Build.VERSION.SDK_INT >= 29) {
                 selection(isolated, Files.createDirectory(root.resolve("saf")));
             } else {
@@ -108,6 +109,11 @@ final class DocumentTest {
             check(Intent.ACTION_CHOOSER.equals(chooser.getAction()) && send != null
                     && Intent.ACTION_SEND.equals(send.getAction()), "Intent de partage incorrect");
             Uri uri = send.getParcelableExtra(Intent.EXTRA_STREAM);
+            Intent open = Documents.viewFile(Documents.receivedUri(target, source.toFile(), false));
+            check(Intent.ACTION_VIEW.equals(open.getAction()) && uri.equals(open.getData())
+                    && "text/plain".equals(open.getType())
+                    && open.getFlags() == Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    "L’ouverture doit accorder la lecture du seul fichier reçu");
             int grants = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
             check(uri != null && uri.equals(send.getClipData().getItemAt(0).getUri())
                     && (send.getFlags() & grants) == Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -144,6 +150,44 @@ final class DocumentTest {
             }
         } finally {
             Files.delete(source);
+        }
+    }
+
+    private static void viewing(Context target) throws IOException {
+        ContentResolver resolver = target.getContentResolver();
+        File folder = new File(Documents.downloads(), "Photos #été (1)");
+        Intent view = Documents.viewFolder(folder);
+        check(Intent.ACTION_VIEW.equals(view.getAction()) && Document.MIME_TYPE_DIR.equals(view.getType())
+                && view.getFlags() == 0 && "com.android.externalstorage.documents".equals(view.getData().getAuthority())
+                && "primary:Download/Filiroh/Photos #été (1)".equals(DocumentsContract.getDocumentId(view.getData())),
+                "La cible du gestionnaire de fichiers est incorrecte");
+        Path inbox = target.getFilesDir().toPath().resolve("Recus");
+        Path root = Files.createTempDirectory(inbox, "interop-");
+        try {
+            Path folderPath = Files.createDirectory(root.resolve("Été & 100%"));
+            Path image = Files.write(folderPath.resolve("photo #1.PNG"), SECOND);
+            Uri tree = Documents.receivedUri(target, root.toFile(), true);
+            Uri sub = tree.buildUpon().appendPath(folderPath.getFileName().toString()).build();
+            Uri file = sub.buildUpon().appendPath(image.getFileName().toString()).build();
+            check(ReceivedProvider.resolve(target, sub, true).equals(folderPath.toFile())
+                    && "image/png".equals(Documents.viewFile(file).getType()),
+                    "Nom du sous-dossier ou type perdu");
+            try (DataInputStream in = new DataInputStream(resolver.openInputStream(file))) {
+                byte[] actual = new byte[SECOND.length];
+                in.readFully(actual);
+                check(Arrays.equals(SECOND, actual) && in.read() == -1, "Fichier imbriqué incorrect");
+            }
+            denyOpen(resolver, file, "rw");
+            denyOpen(resolver, tree, "r");
+            denyOpen(resolver, sub, "r");
+            denyOpen(resolver, sub.buildUpon().appendPath("../Été & 100%/photo #1.PNG").build(), "r");
+            denyOpen(resolver, sub.buildUpon().appendPath("..").appendPath("Été & 100%").appendPath("photo #1.PNG").build(), "r");
+            Files.createSymbolicLink(root.resolve("lien"), folderPath);
+            denyOpen(resolver, tree.buildUpon().appendPath("lien").appendPath("photo #1.PNG").build(), "r");
+            Files.delete(image);
+            denyOpen(resolver, file, "r");
+        } finally {
+            remove(root);
         }
     }
 

@@ -1028,12 +1028,15 @@ function attachment(message, readOnly) {
     label = 'Partage terminé';
   }
   const active = ['transferring','preparing','paused'].includes(status);
+  const info = `<span>${icon(fileIcon(file),23)}</span>
+      <span><strong dir="ltr">${escapeHtml(file.name)}</strong><small>${fileSize(file)} · ${label}${active ? ` · <span class="percent">${percent} %</span>` : ''}<span class="transfer-rate" style="display:block;font-variant-numeric:tabular-nums">${readOnly ? '' : fileRates(message)}</span></small>
+        ${saved ? `<small dir="ltr">${icon('folder',14)} Téléchargements/<wbr>Filiroh${saved === file.name ? '' : `/<wbr><bdi>${escapeHtml(saved)}</bdi>`}</small>` : ''}
+      </span>`;
+  const open = android && !mine && status === 'done';
   return `<div class="file">
-    <div class="file-info"><span>${icon(fileIcon(file),23)}</span>
-      <div><strong dir="ltr">${escapeHtml(file.name)}</strong><small>${fileSize(file)} · ${label}${active ? ` · <span class="percent">${percent} %</span>` : ''}<span class="transfer-rate" style="display:block;font-variant-numeric:tabular-nums">${readOnly ? '' : fileRates(message)}</span></small>
-        ${saved ? `<small dir="ltr">${icon('folder',14)} Téléchargements/Filiroh${saved === file.name ? '' : `/<bdi>${escapeHtml(saved)}</bdi>`}</small>` : ''}
-      </div>
-    </div>
+    ${open ? `<button type="button" class="file-info" data-action="open-received"
+      aria-label="Ouvrir le ${isDirectory(file) ? 'dossier' : 'fichier'} ${escapeHtml(saved || file.name)}">${info}${icon('external',18)}</button>`
+      : `<div class="file-info">${info}</div>`}
     ${active && !readOnly ? `<progress max="100" value="${percent}" aria-label="${message.streams > 1 ? 'Progression moyenne des envois' : 'Progression'}"></progress>` : ''}
     ${controls ? `<div class="file-actions">${controls}</div>` : ''}
   </div>`;
@@ -2092,6 +2095,9 @@ async function handleButton(button) {
     case 'close-search': return filters(false);
     case 'more': limit = Math.min(2000, limit + 200); break;
     case 'latest': return scrollEnd();
+    case 'open-received':
+      if (android) await call(room ? 'room_reveal' : 'reveal', {peer,room,id,open:true});
+      return;
     case 'save-file':
       if (android) await call(room ? 'room_reveal' : 'reveal', {peer,room,id,save:true});
       return;

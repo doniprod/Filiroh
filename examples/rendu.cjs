@@ -61,16 +61,24 @@ function checkSavedFiles(mobile) {
     return log.querySelector('.with-file');
   };
   const button = (node, action) => node.querySelector('[data-action="' + action + '"]')?.textContent.trim();
+  for (const status of ['offered', 'transferring', 'paused', 'saving', 'failed']) {
+    m.status = status;
+    if (button(show(), 'open-received')) throw Error('Ouverture avant la fin de la réception');
+  }
   m.status = 'done';
+  m.mine = true;
+  if (button(show(), 'open-received')) throw Error('Ouverture proposée pour un envoi');
+  m.mine = false;
   let node = show();
   if (!mobile) {
-    if (button(node, 'reveal') !== 'Voir dans le dossier' || node.textContent.includes(path))
+    if (button(node, 'reveal') !== 'Voir dans le dossier' || button(node, 'open-received') || node.textContent.includes(path))
       throw Error('Action Windows inattendue');
     return;
   }
-  if (button(node, 'save-file') !== 'Enregistrer' || button(node, 'reveal') !== 'Partager')
+  if (!button(node, 'open-received') || button(node, 'save-file') !== 'Enregistrer' || button(node, 'reveal') !== 'Partager')
     throw Error('Action manquante sur une réception privée');
   m.saved_as = saved;
+  const file = { ...m, id: '9'.repeat(32) };
   node = show();
   if (!node.textContent.includes(path + '/' + saved) || button(node, 'save-file') !== 'Copier ailleurs' ||
       button(node, 'reveal') !== 'Partager' || node.scrollWidth > node.clientWidth)
@@ -88,8 +96,32 @@ function checkSavedFiles(mobile) {
   m.saved_as = '';
   m.error = 'Enregistrement impossible.';
   node = show();
-  if (button(node, 'reveal') !== 'Enregistrer le dossier' || node.textContent.includes(path) ||
+  if (!button(node, 'open-received') || button(node, 'reveal') !== 'Enregistrer le dossier' || node.textContent.includes(path) ||
       node.querySelector('.failure')?.textContent !== m.error) throw Error('Erreur de sauvegarde masquée');
+  state.messages = [file, { ...m, saved_as: 'Été (1)', error: '' }];
+  timeline(true);
+}
+
+async function checkOpenReceived(page) {
+  const file = page.getByRole('button', { name: 'Ouvrir le fichier Documents du projet (2).zip' });
+  const folder = page.getByRole('button', { name: 'Ouvrir le dossier Été (1)' });
+  const { peer, room, ids } = await page.evaluate(() => ({
+    peer: state.peer, room: state.room, ids: state.messages.map(m => m.id),
+  }));
+  for (const item of [file, folder]) {
+    assert((await item.boundingBox()).height >= 48);
+    await item.locator('strong').tap();
+    await item.locator('span:first-child > svg').tap();
+    await item.locator('bdi').tap();
+  }
+  await page.locator('[data-action=save-file]').tap();
+  await page.getByRole('button', { name: 'Partager', exact: true }).tap();
+  await page.locator('.with-file').last().locator('[data-action=reveal]').tap();
+  const cmd = room ? 'room_reveal' : 'reveal';
+  const expected = ids.flatMap(id => Array(3).fill({ cmd, room, peer, id, open: true }));
+  const reveal = room ? { cmd, room } : { cmd, peer };
+  expected.push({ cmd, room, peer, id: ids[0], save: true }, { ...reveal, id: ids[0] }, { ...reveal, id: ids[1] });
+  assert.deepEqual(await page.evaluate(() => window.reveals.splice(0)), expected);
 }
 
 // Hors chronométrage. La fenêtre contient déjà 2 000 messages, dont un fichier.
@@ -240,9 +272,14 @@ async function checkUpdates(mobile) {
           group: '',
           more: false,
         };
+        window.reveals = [];
         window.ipc = {
           postMessage: (s) => {
             const q = JSON.parse(s);
+            if (q.cmd === 'reveal' || q.cmd === 'room_reveal') {
+              const { seq, ...action } = q;
+              window.reveals.push(action);
+            }
             const response =
               q.cmd === 'state' ? { ...sample, peer: q.peer, room: q.room, group: q.group } : null;
             window.reply(q.seq, response, null);
@@ -365,6 +402,7 @@ async function checkUpdates(mobile) {
           await page.evaluate(checkUpdates, android);
           await page.evaluate(checkTimeline);
           await page.evaluate(checkSavedFiles, android);
+          if (android) await checkOpenReceived(page);
         }
         console.log(
           version,
