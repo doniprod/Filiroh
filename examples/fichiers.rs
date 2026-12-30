@@ -89,8 +89,49 @@ async fn measure(dir: &Path, content: &[u8], hash: &str, task: usize) -> Result<
     }
     Ok(elapsed)
 }
+// Mesure côté émetteur uniquement. Les données, l'index et le statut sont
+// vérifiés après chaque service, hors du chronomètre.
+async fn small_files() -> Result<()> {
+    println!("fichiers,octets,essai,service_us");
+    for (count, size) in [(512usize, 1024usize), (1024, 1024), (128, 16384)] {
+        let home = tempfile::tempdir()?;
+        let root = home.path().join("Source");
+        fs::create_dir(&root)?;
+        let mut expected = Vec::with_capacity(count * size);
+        for i in 0..count {
+            let mut item = vec![i as u8; size];
+            item[..8].copy_from_slice(&(i as u64).to_le_bytes());
+            fs::write(root.join(format!("{i:05}.bin")), &item)?;
+            expected.extend(item);
+        }
+        let meta = files::prepare_selection(&root, true, |_| {}).await?;
+        let mut output = Vec::with_capacity(meta.size as usize + 1);
+        for rep in 0..=8 {
+            output.clear();
+            let start = Instant::now();
+            files::serve(&root, &meta, &mut output, &mut &[0u8; 8][..], |_| {}).await?;
+            let elapsed = start.elapsed().as_micros();
+            assert_eq!(output.len(), meta.size as usize + 1);
+            assert_eq!(output[0], 1);
+            let end = 5 + u32::from_be_bytes(output[1..5].try_into()?) as usize;
+            assert_eq!(
+                format!("tree1:{}", blake3::hash(&output[1..end]).to_hex()),
+                meta.hash
+            );
+            assert_eq!(output[end..], expected);
+            if rep != 0 {
+                println!("{count},{size},{rep},{elapsed}");
+            }
+        }
+    }
+    Ok(())
+}
+
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("--dossiers") {
+        return small_files().await;
+    }
     let dir = tempfile::tempdir()?;
     let size = 8;
     let mut val = 374827401u32;

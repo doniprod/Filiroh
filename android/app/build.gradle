@@ -1,0 +1,47 @@
+plugins {
+    id 'com.android.application'
+}
+android {
+    namespace 'fr.doniprod.filiroh'
+    compileSdk 36
+    ndkVersion '28.1.13356709'
+    defaultConfig {
+        applicationId 'fr.doniprod.filiroh'
+        minSdk 26
+        targetSdk 36
+        versionCode 604
+        versionName '0.6.4'
+        testInstrumentationRunner 'fr.doniprod.filiroh.InteropTest'
+    }
+    sourceSets {
+        main {
+            assets.srcDirs = ['../../ui']
+            jniLibs.srcDirs = ['../native']
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildTypes {
+        // APK local non débogable. Une publication requiert sa propre clé.
+        local {
+            initWith release
+            signingConfig signingConfigs.debug
+        }
+    }
+}
+
+dependencies {
+    implementation 'org.rustls:rustls-platform-verifier:0.2.0'
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.21'
+}
+
+def rust = tasks.register('compileRust', Exec) {
+    workingDir rootDir
+    commandLine 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+                '-File', 'rust.ps1', '-Sdk', android.sdkDirectory.absolutePath
+}
+if (!providers.gradleProperty('skipRust').isPresent()) {
+    tasks.named('preBuild').configure { dependsOn rust }
+}

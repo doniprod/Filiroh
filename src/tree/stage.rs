@@ -14,7 +14,7 @@ use std::{
 const MAGIC: &[u8; 8] = b"FILITR01";
 // Magic, empreinte de l'index, taille totale, position indicative pour l'UI.
 const POSITION: u64 = 48;
-const MAX_HELD: usize = 512;
+const MAX_HELD: usize = if cfg!(target_os = "android") { 32 } else { 512 };
 const MAX_HELD_SIZE: u64 = 32 * 1024 * 1024;
 
 fn marker(meta: &Meta) -> Result<[u8; 48]> {
@@ -39,7 +39,11 @@ pub(crate) fn partial_size(part: &Path) -> Option<u64> {
         return None;
     }
     let mut state = [0; 56];
-    File::open(path).ok()?.read_exact(&mut state).ok()?;
+    #[cfg(windows)]
+    let mut file = File::open(path).ok()?;
+    #[cfg(target_os = "android")]
+    let mut file = archives::open_entry(&path, Kind::File, &info).ok()?.0;
+    file.read_exact(&mut state).ok()?;
     if &state[..8] != MAGIC {
         return None;
     }
@@ -51,18 +55,21 @@ pub(crate) fn partial_size(part: &Path) -> Option<u64> {
 fn locked(path: &Path, create: bool) -> io::Result<File> {
     let mut opts = File::options();
     opts.read(true).write(true).create(create);
-    files::win::configure(&mut opts, true);
+    files::platform::configure(&mut opts, true);
     opts.open(path)
 }
 
 fn exclusive(path: &Path, create: bool) -> Result<File> {
     let file = locked(path, create)?;
-    let m = file.metadata()?;
-    ensure!(
-        m.is_file() && !files::is_link(&m),
-        "Fichier temporaire non autorisé."
-    );
-    files::win::protect(&file, path)?;
+    #[cfg(windows)]
+    {
+        let m = file.metadata()?;
+        ensure!(
+            m.is_file() && !files::is_link(&m),
+            "Fichier temporaire non autorisé."
+        );
+    }
+    files::platform::protect(&file, path)?;
     Ok(file)
 }
 
@@ -74,6 +81,7 @@ pub(super) struct Stage {
     _root: File,
     _parts: File,
     state: File,
+    #[cfg(windows)]
     mark: bool,
 }
 
@@ -86,12 +94,13 @@ impl Stage {
             Err(e) => return Err(e.into()),
         };
         let root_guard = open_checked(&root, Kind::Ancestor)?;
-        let mark = files::win::named_streams(&root_guard)?;
+        #[cfg(windows)]
+        let mark = files::platform::named_streams(&root_guard)?;
         let state_path = root.join("state");
         let tag = marker(meta)?;
         let mut state = if new {
             let mut opts = File::options();
-            files::win::configure(&mut opts, true);
+            files::platform::configure(&mut opts, true);
             let mut f = opts.create_new(true).write(true).open(&state_path)?;
             f.write_all(&tag)?;
             f.write_all(&0u64.to_be_bytes())?;
@@ -119,6 +128,7 @@ impl Stage {
             root,
             parts,
             state,
+            #[cfg(windows)]
             mark,
             held: Vec::new(),
             held_size: 0,
@@ -159,20 +169,26 @@ impl Stage {
 
     fn create(&self, path: &Path) -> Result<File> {
         let mut options = File::options();
-        files::win::configure(&mut options, true);
+        files::platform::configure(&mut options, true);
         let file = options.write(true).create_new(true).open(path)?;
+        #[cfg(target_os = "android")]
+        files::platform::lock(&file)?;
+        #[cfg(windows)]
         if self.mark {
-            files::win::mark_internet(path)?;
+            files::platform::mark_internet(path)?;
         }
         Ok(file)
     }
 
     fn reopen(&self, path: &Path) -> Result<(File, u64)> {
         let file = locked(path, false)?;
+        #[cfg(target_os = "android")]
+        files::platform::lock(&file)?;
         let size = piece_size(&file)?;
         // Les pièces sont toutes sur le volume du dossier de travail.
+        #[cfg(windows)]
         if self.mark {
-            files::win::mark_internet(path)?;
+            files::platform::mark_internet(path)?;
         }
         Ok((file, size))
     }
@@ -205,7 +221,7 @@ impl Stage {
             && self.held_size + size <= MAX_HELD_SIZE
             // NTFS peut réserver presque le double tant qu'une pièce est
             // ouverte. En cas de refus, la fermeture rend l'espace en trop.
-            && files::win::allocate(&file, size).is_ok()
+            && files::platform::allocate(&file, size).is_ok()
         {
             self.held_size += size;
             self.held.push((index, file));
@@ -243,7 +259,24 @@ impl Stage {
                 }
                 Some(_) => {
                     let f = exclusive(&path, false)?;
-                    files::win::rename(&f, &piece(&self.parts, i))?;
+                    let part = piece(&self.parts, i);
+                    #[cfg(target_os = "android")]
+                    if part.try_exists()? {
+                        // Une coupure sur Android 8 à 10 peut laisser une
+                        // réservation vide, dans un sens ou dans l'autre.
+                        // Retirer seulement cette réservation si l'autre
+                        // exemplaire a la taille annoncée. Il sera revérifié.
+                        let other = exclusive(&part, false)?;
+                        match (f.metadata()?.len(), other.metadata()?.len()) {
+                            (0, n) if e.size == Some(n) => {
+                                fs::remove_file(&path)?;
+                                continue;
+                            }
+                            (n, 0) if e.size == Some(n) => fs::remove_file(&part)?,
+                            _ => bail!("Deux pièces de reprise incompatibles."),
+                        }
+                    }
+                    files::platform::rename(&f, &path, &part)?;
                 }
             }
         }
@@ -316,7 +349,8 @@ impl Stage {
                 hash.to_hex().as_str() == e.hash,
                 "Empreinte de fichier incorrecte."
             );
-            files::win::rename(&f, &dest).context("Impossible de classer un fichier reçu.")?;
+            files::platform::rename(&f, &piece(&self.parts, i), &dest)
+                .context("Impossible de classer un fichier reçu.")?;
         }
         Ok(())
     }
@@ -327,7 +361,7 @@ impl Stage {
             let path = if i == 0 {
                 part.with_file_name(name)
             } else {
-                part.with_file_name(format!("{name} ({i})"))
+                part.with_file_name(files::numbered(name, "", i))
             };
             match rename_new(&ready, &path) {
                 Ok(()) => return Ok(path),
@@ -352,6 +386,14 @@ impl Stage {
     }
 }
 
+#[cfg(target_os = "android")]
+fn piece_size(file: &File) -> Result<u64> {
+    let info = file.metadata()?;
+    files::platform::check_file(&info)?;
+    Ok(info.len())
+}
+
+#[cfg(windows)]
 fn piece_size(file: &File) -> Result<u64> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::*;
@@ -410,15 +452,22 @@ pub(crate) fn discard(part: &Path) -> Result<()> {
     stage.remove()
 }
 
+fn busy(error: &io::Error) -> bool {
+    #[cfg(windows)]
+    {
+        error.raw_os_error() == Some(windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32)
+    }
+    #[cfg(target_os = "android")]
+    {
+        error.kind() == io::ErrorKind::WouldBlock
+    }
+}
+
 pub(super) fn lock_index(part: &Path, create: bool) -> Result<File> {
     // Le dernier bloc peut encore être en train de s’écrire lors d’une pause.
     for delay in [2, 4, 8, 16, 32, 64, 128, 256, 512] {
         match exclusive(part, create) {
-            Err(e)
-                if e.downcast_ref::<io::Error>()
-                    .and_then(io::Error::raw_os_error)
-                    == Some(windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32) =>
-            {
+            Err(e) if e.downcast_ref::<io::Error>().is_some_and(busy) => {
                 std::thread::sleep(Duration::from_millis(delay))
             }
             result => return result,
@@ -431,6 +480,33 @@ pub(super) fn lock_index(part: &Path, create: bool) -> Result<File> {
 mod tests {
     use super::*;
     use crate::tree::manifest;
+
+    #[cfg(target_os = "android")]
+    #[test]
+    fn interrupted_reservations_preserve_the_complete_piece() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let entries = [Entry {
+            path: "note".into(),
+            size: Some(3),
+            hash: blake3::hash(b"abc").to_hex().to_string(),
+        }];
+        let (_, size, hash) = manifest(&entries)?;
+        let meta = Meta {
+            name: "Dossier".into(),
+            size,
+            hash,
+        };
+        let stage = Stage::open(&home.path().join("test.part"), &meta)?;
+        let part = piece(&stage.parts, 0);
+        for (src, dst) in [("abc", ""), ("", "abc")] {
+            fs::create_dir(stage.ready())?;
+            fs::write(&part, src)?;
+            fs::write(stage.ready().join("note"), dst)?;
+            stage.recover(&entries)?;
+            assert_eq!(fs::read(&part)?, b"abc");
+        }
+        Ok(())
+    }
 
     #[test]
     fn completed_pieces_keep_only_a_bounded_set_of_locked_files() -> Result<()> {
@@ -482,7 +558,10 @@ mod tests {
         }
         assert_eq!(stage.held.len(), 3);
         // Aucune substitution ou écriture par un second descripteur.
+        #[cfg(windows)]
         assert!(fs::write(piece(&stage.parts, 1), b"xyz").is_err());
+        #[cfg(target_os = "android")]
+        assert!(stage.reopen(&piece(&stage.parts, 1)).is_err());
         // Simuler une corruption du support via le seul descripteur autorisé.
         let f = &mut stage.held[1].1;
         f.rewind()?;

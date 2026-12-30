@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name" translatable="false">Filiroh</string>
+    <string name="startup_error">Démarrage impossible.\n%1$s</string>
+</resources>

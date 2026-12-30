@@ -1,3 +1,45 @@
+# Filiroh 0.6.3 · Windows et Android
+
+## Dossiers de petits fichiers
+
+Temps médian pour servir un dossier côté émetteur Windows, de la demande à l’écriture du dernier bloc en mémoire.
+
+| Contenu du dossier | 0.6.2 | 0.6.3 | Variation de durée |
+| --- | ---: | ---: | ---: |
+| 512 × 1 Kio | 50,27 ms | 23,41 ms | -53,43 % |
+| 1 024 × 1 Kio | 121,30 ms | 45,70 ms | -62,32 % |
+| 128 × 16 Kio | 8,84 ms | 9,18 ms | 3,78 % |
+
+Sur 128 fichiers de 16 Kio, la médiane augmente de 0,33 ms. Cette série ne montre donc aucun gain pour ce cas. Le gain est concentré sur les dossiers comportant plusieurs centaines de petits fichiers.
+
+Les [mesures de service](mesures/0.6.3/dossiers.csv) comparent les deux moteurs avec le même banc `cargo run --release --example fichiers -- --dossiers`. Par scénario et version, quatre séries alternent l’ordre des exécutables. Chaque série comprend un échauffement puis huit mesures, soit 32 relevés par version. Les fichiers contiennent des données distinctes. Le banc vérifie l’empreinte de l’index et chacun des octets transmis hors chronomètre. Ces durées excluent la création des fichiers, la préparation initiale de l’offre, le réseau et le travail du destinataire.
+
+La version 0.6.3 garde temporairement les octets déjà vérifiés des fichiers de 16 Kio ou moins, dans la limite de 1 Mio de contenu et de 1 024 empreintes par envoi. Le manifeste complet est contrôlé avant l’envoi. En cas de reprise, seuls les octets restants sont transmis. Les deux applications utilisent le même code. Le débit réel dépend encore du réseau, du disque et du nombre de fichiers à créer.
+
+## Discussion de 2 000 messages
+
+Quand le dernier message change, le moteur réutilise le préfixe intact de la conversation. La [réponse JSON](mesures/0.6.3/historique.csv) passe en médiane de **1 141 528 à 154 269 octets**, soit 86,49 % de données en moins à transmettre à l’interface. Le temps médian de production de la réponse sur ce PC passe de 7,94 à 7,15 ms. L’affichage initial et les reprises après une révision invalide utilisent toujours une vue complète.
+
+Le banc `cargo run --release --example mesurer -- --historique` réunit 150 contacts, 36 discussions et 2 000 messages dans le fil ouvert. Sur les quatre séries de 24 modifications par version après démarrage, chaque historique reconstruit est comparé à la lecture intégrale. Le chronomètre couvre la consultation de SQLite et la sérialisation Rust, jusqu’au JSON. Les chiffres mesurent les échanges locaux entre le moteur et l’interface, sans rapport avec le volume envoyé par Iroh.
+
+## Coût du rendu dans Chromium
+
+| Mise à jour du groupe | Bureau 0.6.2 | Bureau 0.6.3 | Mobile 0.6.2 | Mobile 0.6.3 |
+| --- | ---: | ---: | ---: | ---: |
+| Contenu inchangé | 1,8 ms | 0,4 ms | 1,7 ms | 0,4 ms |
+| Jauge de transfert | 10,2 ms | 4,2 ms | 6,3 ms | 4,0 ms |
+| Nouveau message | 10,0 ms | 5,7 ms | 7,1 ms | 5,2 ms |
+
+Chaque valeur est la médiane de 15 passages dans Chromium 148. Les relevés [bureau](mesures/0.6.3/rendu.json) et [mobile](mesures/0.6.3/rendu-android.json) correspondent à une interface de 1 170 × 790 et une simulation tactile de 390 × 844. Le banc inclut la mise en page et exclut le décodage JSON et la communication native. Reproduction avec Playwright et Chromium installés via `node examples/rendu.cjs chemin/vers/ancienne/ui`, puis avec `--android`.
+
+L’application Android suspend le sondage de l’interface quand elle est masquée. Windows ne demande alors que le nombre de non-lus et conserve le titre et les alertes. Au retour, une vérification immédiate synchronise l’écran. Aucun gain d’autonomie n’a été mesuré sur un téléphone physique.
+
+## Échanges Android vers Android
+
+Deux émulateurs x86-64 Android 17 avec des identités indépendantes ont échangé des messages, fichiers et arborescences en privé puis en groupe. Le test a vérifié les octets, les noms accentués, les éléments vides et les accusés de réception. La route était directe en mode local seul et aussi en mode mixte sur ce même réseau virtuel. Voir le [protocole de test](android/README.md#test-de-deux-téléphones-android).
+
+Chaque émulateur possédait deux interfaces dans le même sous-réseau. Avant correction, l’ajout de la seconde pouvait interrompre une réception et empêcher l’invitation suivante. Une fois la priorité Wi-Fi intégrée aux deux appareils, les deux sens d’invitation ont fonctionné. Une ancienne version 0.6.2 peut encore être affectée quand elle lance la demande. Ces essais ne mesurent ni la radio Wi-Fi physique ni une liaison entre deux opérateurs mobiles.
+
 # Filiroh 0.6.2 · Vitesse des transferts
 
 La préparation et la vérification ont été accélérées sur les deux postes. Sur ce PC, les dossiers de petits fichiers bénéficient des gains les plus réguliers. Sur Internet, le débit du relais public testé est resté inchangé malgré un démarrage plus court.

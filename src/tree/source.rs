@@ -2,7 +2,7 @@
 //! Les noms et les empreintes des fichiers déterminent le manifeste proposé.
 use super::{Entry, MAX_DEPTH, MAX_ENTRIES, MAX_HEADER, manifest};
 use crate::{
-    archives::{Kind, guard_parents, open_checked, open_entry},
+    archives::{Kind, guard_source, open_checked, open_entry},
     files::{
         self, Meta,
         hash::{HELPERS, digest},
@@ -28,7 +28,43 @@ use tokio::{
 };
 
 const BLOCK: usize = files::BLOCK;
-const MAX_OPEN: usize = 256;
+const MAX_OPEN: usize = if cfg!(target_os = "android") { 32 } else { 256 };
+const MAX_CACHED_FILE: usize = 16 * 1024;
+const MAX_CACHED_BYTES: usize = 1024 * 1024;
+const MAX_CACHED_ITEMS: usize = 1024;
+const _: () = assert!(MAX_CACHED_FILE <= BLOCK);
+
+// Réservé à la vérification d'un seul envoi, jamais à la préparation de
+// l'offre. L'empreinte désigne les octets déjà lus, pas un chemin à rouvrir.
+#[derive(Default)]
+struct Verified {
+    contents: HashMap<String, Box<[u8]>>,
+    bytes: usize,
+}
+
+impl Verified {
+    fn remember(&mut self, hash: &str, size: u64, scratch: &[u8], remaining: u64) -> bool {
+        if size == 0 || size > MAX_CACHED_FILE as u64 {
+            return false;
+        }
+        if self.contents.contains_key(hash) {
+            return true;
+        }
+        let next = self.bytes + size as usize;
+        if self.contents.len() >= MAX_CACHED_ITEMS
+            || next > MAX_CACHED_BYTES
+            || next as u64 > remaining
+        {
+            return false;
+        }
+        // digest laisse intégralement dans scratch un fichier de cette taille.
+        // Ne pas conserver la capacité du tampon ni les octets du fichier précédent.
+        self.contents
+            .insert(hash.to_owned(), scratch[..size as usize].into());
+        self.bytes = next;
+        true
+    }
+}
 
 enum Work {
     Prepare(watch::Sender<u64>),
@@ -52,6 +88,7 @@ impl Work {
 
 struct Scan {
     entries: Vec<Entry>,
+    verified: Verified,
     held: BTreeMap<(u64, String), File>,
     names: usize,
     count: usize,
@@ -162,10 +199,16 @@ impl Reader<'_, '_> {
             })
             .with_context(|| format!("Lecture interrompue pour « {} ».", path.display()))?;
             let mut scan = self.scan.lock().unwrap();
-            // Garder les plus gros fichiers verrouillés. Ne jamais servir les
-            // octets d’un fichier déverrouillé sans le vérifier de nouveau.
-            if matches!(self.work, Work::Send { .. })
+            // Garder en priorité les descripteurs des gros fichiers. Tout
+            // fichier sans copie vérifiée ni descripteur sera contrôlé à nouveau.
+            if let Work::Send { target, offset, .. } = self.work
                 && size > 0
+                && !scan.verified.remember(
+                    &hash,
+                    size,
+                    &self.scratch,
+                    target.size.saturating_sub(*offset),
+                )
                 && (scan.held.len() < MAX_OPEN
                     || scan.held.keys().next().is_some_and(|k| k.0 < size))
             {
@@ -187,6 +230,7 @@ impl Scan {
     fn new() -> Self {
         Self {
             entries: Vec::new(),
+            verified: Verified::default(),
             held: BTreeMap::new(),
             names: 0,
             count: 0,
@@ -256,7 +300,7 @@ impl Scan {
         pool: Option<mpsc::Receiver<Vec<u8>>>,
     ) -> Result<Meta> {
         work.check()?;
-        let _parents = guard_parents(&root)?;
+        let _parents = guard_source(&root)?;
         let _root = open_checked(&root, Kind::Directory)?;
         let name = name(&root)?.to_owned();
         let mut scan = Self::new();
@@ -301,6 +345,15 @@ impl Scan {
             if skip >= size {
                 skip -= size;
                 held.remove(&entry.path);
+                continue;
+            }
+            if let Some(bytes) = self.verified.contents.get(&entry.hash) {
+                ensure!(
+                    bytes.len() as u64 == size,
+                    "Taille des octets vérifiés incorrecte."
+                );
+                enqueue(output, &mut block, &bytes[skip as usize..])?;
+                skip = 0;
                 continue;
             }
             let mut file = if let Some(file) = held.remove(&entry.path) {
@@ -520,8 +573,75 @@ mod tests {
             assert!(serve(&root, &stale, 0, &mut out, |_| {}).await.is_err());
             assert_eq!(out, [2]);
         }
+        #[cfg(windows)]
         fs::hard_link(&item, dir.path().join("ailleurs.txt"))?;
+        #[cfg(target_os = "android")]
+        std::os::unix::fs::symlink(&item, root.join("ailleurs.txt"))?;
         assert!(prepare(&root, |_| {}).await.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn verified_content_respects_byte_entry_and_resume_limits() {
+        let data = [42; MAX_CACHED_FILE];
+        let mut cache = Verified::default();
+        assert!(!cache.remember("large", MAX_CACHED_FILE as u64 + 1, &data, u64::MAX));
+        assert!(!cache.remember("resume", 4, &data, 3));
+        assert!(cache.contents.is_empty());
+        for i in 0..MAX_CACHED_BYTES / MAX_CACHED_FILE {
+            assert!(cache.remember(&i.to_string(), data.len() as u64, &data, u64::MAX));
+        }
+        assert!(cache.remember("0", data.len() as u64, &data, u64::MAX));
+        assert_eq!(cache.bytes, MAX_CACHED_BYTES);
+        assert!(!cache.remember("overflow", 1, &data, u64::MAX));
+
+        let mut cache = Verified::default();
+        for i in 0..MAX_CACHED_ITEMS {
+            assert!(cache.remember(&i.to_string(), 1, &data, u64::MAX));
+        }
+        assert_eq!(cache.bytes, MAX_CACHED_ITEMS);
+        assert_eq!(cache.contents["0"].as_ref(), &[42]);
+        assert!(!cache.remember("overflow", 1, &data, u64::MAX));
+    }
+
+    #[test]
+    fn replacing_cached_files_after_verification_cannot_change_sent_bytes() -> Result<()> {
+        let home = tempdir()?;
+        let root = home.path().join("Dossier");
+        fs::create_dir(&root)?;
+        let original = [("a", "public"), ("b", "suite"), ("c", "public")];
+        let entries = original.map(|(path, bytes)| file(path, bytes.as_bytes()));
+        for (name, data) in original {
+            fs::write(root.join(name), data)?;
+        }
+        let (header, size, hash) = manifest(&entries)?;
+        let (output, mut rx) = mpsc::channel(2);
+        let work = Work::Send {
+            target: Meta {
+                name: "Dossier".into(),
+                size,
+                hash: hash.clone(),
+            },
+            offset: header.len() as u64 + 2,
+            output: output.clone(),
+        };
+        let mut scan = Scan::new();
+        scan.walk(&root, "", 1, &work)?;
+        scan.entries.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        assert_eq!(manifest(&scan.entries)?.2, hash);
+        assert_eq!(scan.verified.contents.len(), 2);
+        assert_eq!(scan.verified.bytes, 11);
+        assert!(scan.held.is_empty());
+
+        // Après la validation, remplacer une source, en modifier une autre
+        // à taille identique et supprimer la troisième. Aucune réouverture.
+        fs::rename(root.join("a"), home.path().join("original"))?;
+        fs::write(root.join("a"), "secret")?;
+        fs::write(root.join("b"), "autre")?;
+        fs::remove_file(root.join("c"))?;
+        scan.stream(&root, 2, &output)?;
+        assert_eq!(rx.try_recv()?, b"blicsuitepublic");
+        assert!(rx.try_recv().is_err());
         Ok(())
     }
 

@@ -25,7 +25,7 @@ pub(crate) const BLOCK: usize = 256 * 1024;
 const IDLE: Duration = Duration::from_secs(45);
 const MAX_SIZE: u64 = (1 << 53) - 1; // Entier représentable exactement par l'interface.
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Meta {
     pub name: String,
     pub size: u64,
@@ -39,6 +39,11 @@ impl Meta {
 }
 
 pub(crate) fn check_name(name: &str) -> Result<()> {
+    #[cfg(target_os = "android")]
+    ensure!(
+        name.len() <= libc::NAME_MAX as usize,
+        "Nom trop long pour le stockage Android."
+    );
     let lower = name.to_ascii_lowercase();
     let base = lower.split('.').next().unwrap_or_default().trim_end();
     let device = matches!(base, "con" | "conin$" | "conout$" | "prn" | "aux" | "nul")
@@ -132,6 +137,8 @@ pub fn partial_size(dir: &Path, token: &str) -> u64 {
 }
 
 pub(crate) fn check_directory(dir: &Path) -> Result<()> {
+    #[cfg(target_os = "android")]
+    let _parents = crate::archives::guard_parents(dir)?;
     let m = dir.symlink_metadata()?;
     ensure!(
         m.is_dir() && !is_link(&m),
@@ -187,31 +194,32 @@ pub fn discard(dir: &Path, token: &str) -> Result<()> {
 }
 
 fn open_file(path: &Path, part: bool) -> Result<(File, u64)> {
+    #[cfg(target_os = "android")]
+    let _parents = if part {
+        crate::archives::guard_parents(path)?
+    } else {
+        crate::archives::guard_source(path)?
+    };
     let mut opts = fs::OpenOptions::new();
     opts.read(true).write(part).create(part);
-    #[cfg(windows)]
-    win::configure(&mut opts, part);
-    #[cfg(not(windows))]
-    if let Ok(m) = path.symlink_metadata() {
-        ensure!(m.is_file() && !is_link(&m), "Fichier ou lien non autorisé.");
-    }
+    platform::configure(&mut opts, part);
     let file = opts.open(path).context(
         "Impossible d’ouvrir le fichier. Vérifiez son emplacement et les droits d’accès.",
     )?;
-    let m = file.metadata()?;
-    ensure!(m.is_file() && !is_link(&m), "Fichier ou lien non autorisé.");
+    #[cfg(target_os = "android")]
     if part {
-        #[cfg(windows)]
-        win::protect(&file, path)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            ensure!(
-                m.nlink() == 1,
-                "Le fichier temporaire est un lien physique."
-            );
+        platform::lock(&file)?;
+    }
+    let m = file.metadata()?;
+    #[cfg(windows)]
+    {
+        ensure!(m.is_file() && !is_link(&m), "Fichier ou lien non autorisé.");
+        if part {
+            platform::protect(&file, path)?;
         }
     }
+    #[cfg(target_os = "android")]
+    platform::check_file(&m)?;
     Ok((file, m.len()))
 }
 
@@ -485,6 +493,10 @@ pub(crate) async fn download_from<R: AsyncRead + Unpin, F: Future<Output = Resul
 ) -> Result<PathBuf> {
     validate(meta)?;
     let part = part_path(dir, token)?;
+    #[cfg(target_os = "android")]
+    if !dir.try_exists()? {
+        crate::archives::guard_parents(dir)?;
+    }
     tokio::fs::create_dir_all(dir)
         .await
         .context("Impossible de créer le dossier de réception.")?;
@@ -630,6 +642,24 @@ pub(crate) async fn receive_into<
     }
 }
 
+pub(crate) fn numbered(stem: &str, suffix: &str, i: u32) -> String {
+    let number = format!(" ({i})");
+    // NAME_MAX compte les octets UTF-8. Conserver l'extension et ne jamais
+    // couper une séquence multioctet pour faire de la place au numéro.
+    #[cfg(target_os = "android")]
+    let stem = {
+        let limit = libc::NAME_MAX as usize - number.len();
+        let end = stem.floor_char_boundary(limit.saturating_sub(suffix.len()));
+        if end == 0 {
+            // Extension exceptionnellement longue : numéroter le nom entier.
+            let name = format!("{stem}{suffix}");
+            return format!("{}{}", &name[..name.floor_char_boundary(limit)], number);
+        }
+        &stem[..end]
+    };
+    format!("{stem}{number}{suffix}")
+}
+
 fn publish(file: File, part: &Path, name: &str) -> Result<PathBuf> {
     let path = Path::new(name);
     let stem = path
@@ -637,26 +667,16 @@ fn publish(file: File, part: &Path, name: &str) -> Result<PathBuf> {
         .and_then(|s| s.to_str())
         .context("Nom incorrect.")?;
     let suffix = &name[stem.len()..];
-    #[cfg(not(windows))]
-    drop(file);
     for i in 0..10_000 {
         let dst = if i == 0 {
             part.with_file_name(name)
         } else {
-            part.with_file_name(format!("{stem} ({i}){suffix}"))
+            part.with_file_name(numbered(stem, suffix, i))
         };
         // L'opération de publication elle-même refuse l'écrasement, y compris
         // si deux transferts homonymes se terminent au même instant.
-        #[cfg(windows)]
-        let result = win::rename(&file, &dst);
-        #[cfg(not(windows))]
-        let result = fs::hard_link(part, &dst);
-        match result {
-            Ok(()) => {
-                #[cfg(not(windows))]
-                fs::remove_file(part)?;
-                return Ok(dst);
-            }
+        match platform::rename(&file, part, &dst) {
+            Ok(()) => return Ok(dst),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
             Err(e) => return Err(e).context("Impossible d’enregistrer le fichier reçu."),
         }
@@ -664,8 +684,12 @@ fn publish(file: File, part: &Path, name: &str) -> Result<PathBuf> {
     bail!("Trop de fichiers portant le même nom.")
 }
 
+#[cfg(target_os = "android")]
+#[path = "tree/android.rs"]
+pub(crate) mod platform;
+
 #[cfg(windows)]
-pub(crate) mod win {
+pub(crate) mod platform {
     use super::*;
     use std::{
         os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle},
@@ -753,7 +777,7 @@ pub(crate) mod win {
         Ok(())
     }
 
-    pub fn rename(file: &impl AsRawHandle, dst: &Path) -> io::Result<()> {
+    pub fn rename(file: &impl AsRawHandle, _src: &Path, dst: &Path) -> io::Result<()> {
         let path: Vec<u16> = std::path::absolute(dst)?
             .as_os_str()
             .encode_wide()
@@ -866,6 +890,8 @@ mod tests {
                 assert_eq!(offset, 3);
                 #[cfg(windows)]
                 assert!(fs::write(&part, b"changed").is_err());
+                #[cfg(target_os = "android")]
+                assert!(open_file(&part, true).is_err());
                 async { Err::<&[u8], _>(anyhow::anyhow!("Refus")) }
             },
             |_| {},
@@ -1001,11 +1027,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuse_hard_link_as_partial_file() -> Result<()> {
+    async fn refuse_link_as_partial_file() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("ne pas toucher");
         fs::write(&path, b"x")?;
+        #[cfg(windows)]
         fs::hard_link(&path, part_path(dir.path(), TOKEN)?)?;
+        #[cfg(target_os = "android")]
+        std::os::unix::fs::symlink(&path, part_path(dir.path(), TOKEN)?)?;
         let mut output = Vec::new();
         assert!(
             download(

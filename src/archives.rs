@@ -1,13 +1,32 @@
 //! Ouverture contrôlée des sources et nettoyage des anciens ZIP de Filiroh.
 use anyhow::{Context, Result, ensure};
+#[cfg(windows)]
+use std::io;
 use std::{
     collections::HashSet,
     fs::{self, File, Metadata, OpenOptions},
-    io,
     path::{Component, Path, PathBuf},
 };
 
 const PREFIX: &str = ".filiroh-";
+
+#[cfg(target_os = "android")]
+static ANDROID_ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Racine fournie par Android, en dehors de toute commande provenant de la vue.
+#[cfg(target_os = "android")]
+pub(crate) fn set_android_root(root: &Path) -> Result<()> {
+    ensure!(
+        root.is_absolute() && !root.components().any(|c| c == Component::ParentDir),
+        "Dossier privé Android incorrect."
+    );
+    open_checked(root, Kind::Directory)?;
+    ensure!(
+        ANDROID_ROOT.get_or_init(|| root.to_path_buf()) == root,
+        "Le dossier privé Android a changé."
+    );
+    Ok(())
+}
 
 fn regular(meta: &Metadata) -> bool {
     #[cfg(windows)]
@@ -86,6 +105,16 @@ pub(crate) fn open_entry(path: &Path, kind: Kind, entry: &Metadata) -> Result<(F
             opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN);
         }
     }
+    #[cfg(target_os = "android")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
+        opts.custom_flags(if dir {
+            flags | libc::O_DIRECTORY
+        } else {
+            flags
+        });
+    }
     let file = opts.open(path).with_context(|| {
         format!(
             "Impossible d’ouvrir « {} ». Vérifiez les droits d’accès ou fermez le fichier.",
@@ -98,6 +127,15 @@ pub(crate) fn open_entry(path: &Path, kind: Kind, entry: &Metadata) -> Result<(F
         "Élément remplacé pendant l’envoi de « {} ».",
         path.display()
     );
+    #[cfg(target_os = "android")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        ensure!(
+            meta.dev() == entry.dev() && meta.ino() == entry.ino(),
+            "Élément remplacé pendant l’envoi de « {} ».",
+            path.display()
+        );
+    }
     if !dir {
         #[cfg(windows)]
         {
@@ -127,13 +165,46 @@ pub(crate) fn open_entry(path: &Path, kind: Kind, entry: &Metadata) -> Result<(F
     Ok((file, meta.len()))
 }
 
+pub(crate) fn guard_source(path: &Path) -> Result<Vec<File>> {
+    // Les pièces jointes viennent du sélecteur Android. Une copie reçue
+    // peut aussi servir de source pour les autres membres d'une discussion.
+    #[cfg(target_os = "android")]
+    if let Some(root) = ANDROID_ROOT.get() {
+        let relative = path
+            .strip_prefix(root)
+            .context("Source Android incorrecte.")?;
+        ensure!(
+            relative.components().nth(1).is_some()
+                && (relative.starts_with("EnvoisAndroid") || relative.starts_with("Recus")),
+            "Ce chemin Android n’est pas partageable."
+        );
+    }
+    guard_parents(path)
+}
+
 pub(crate) fn guard_parents(path: &Path) -> Result<Vec<File>> {
     ensure!(
         path.is_absolute() && !path.components().any(|c| c == Component::ParentDir),
         "Chemin à envoyer incorrect."
     );
-    let parents: Vec<_> = path
-        .ancestors()
+    // getFilesDir() est la racine privée de l'application. Ses parents
+    // système (/data, /data/user, …) ne sont pas lisibles par son UID.
+    #[cfg(all(target_os = "android", test))]
+    let tmp = std::env::temp_dir();
+    #[cfg(target_os = "android")]
+    let parents = {
+        let root = ANDROID_ROOT.get().map(PathBuf::as_path);
+        #[cfg(test)]
+        let root = root.or(Some(tmp.as_path()));
+        let root = root.context("Stockage privé Android non initialisé.")?;
+        let relative = path
+            .strip_prefix(root)
+            .context("Chemin hors du stockage privé Android.")?;
+        path.ancestors().take(relative.components().count() + 1)
+    };
+    #[cfg(windows)]
+    let parents = path.ancestors();
+    let parents: Vec<_> = parents
         .skip(1)
         .filter(|p| p.file_name().is_some())
         .collect();

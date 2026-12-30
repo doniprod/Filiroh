@@ -115,9 +115,34 @@ struct ContactSync {
     rooms: bool,
 }
 
+// Sur Android, le réseau mobile et le Wi-Fi peuvent annoncer le même
+// sous-réseau privé. Deux liaisons identiques rendent le choix de l'adresse
+// source ambigu pour Iroh. Garder le Wi-Fi pour ce préfixe et les autres
+// réseaux distincts (Ethernet, point d'accès, …).
+#[cfg(any(target_os = "android", test))]
+fn prioritize_wifi(all: &mut Vec<(IpAddr, u8)>, wifi: &[(IpAddr, u8)]) {
+    if wifi.is_empty() {
+        return;
+    }
+    all.retain(|pair| {
+        wifi.contains(pair)
+            || !wifi.iter().any(|&(address, prefix)| {
+                prefix == pair.1
+                    && ipnet::IpNet::new(address, prefix).is_ok_and(|net| net.contains(&pair.0))
+            })
+    });
+}
+
+fn changed_interfaces(previous: &[(IpAddr, u8)], new: &[(IpAddr, u8)], busy: bool) -> bool {
+    // Une carte ajoutée peut attendre la fin d'un transfert. Si une adresse
+    // ou un préfixe disparaît, arrêter immédiatement de l'utiliser.
+    previous != new && (!busy || previous.iter().any(|pair| !new.contains(pair)))
+}
+
 impl Network {
     fn interfaces() -> Result<Vec<(IpAddr, u8)>> {
         let mut all = Vec::new();
+        #[cfg(windows)]
         for nic in ipconfig::get_adapters()? {
             if nic.oper_status() != ipconfig::OperStatus::IfOperStatusUp {
                 continue;
@@ -142,6 +167,31 @@ impl Network {
                 all.push((ip, prefix));
             }
         }
+        #[cfg(target_os = "android")]
+        let mut wifi = Vec::new();
+        #[cfg(target_os = "android")]
+        for nic in if_addrs::get_if_addrs()? {
+            let ip = nic.ip();
+            if !nic.is_oper_up()
+                || ip.is_loopback()
+                || !local_ip(ip)
+                || matches!(ip, IpAddr::V6(v) if v.is_unicast_link_local())
+            {
+                continue;
+            }
+            let prefix = match nic.addr {
+                if_addrs::IfAddr::V4(a) => a.prefixlen,
+                if_addrs::IfAddr::V6(a) => a.prefixlen,
+            };
+            if prefix > 0 {
+                if nic.name.starts_with("wlan") || nic.name.starts_with("wifi") {
+                    wifi.push((ip, prefix));
+                }
+                all.push((ip, prefix));
+            }
+        }
+        #[cfg(target_os = "android")]
+        prioritize_wifi(&mut all, &wifi);
         if all.is_empty() {
             all.push((IpAddr::from([127, 0, 0, 1]), 8));
         }
@@ -150,8 +200,10 @@ impl Network {
         Ok(all)
     }
 
-    pub fn needs_rebind(&self) -> bool {
-        !self.internet() && Self::interfaces().is_ok_and(|new| new != self.0.interfaces)
+    pub fn needs_rebind(&self, busy: bool) -> bool {
+        !self.internet()
+            && Self::interfaces()
+                .is_ok_and(|new| changed_interfaces(&self.0.interfaces, &new, busy))
     }
     pub async fn bind(key: SecretKey, internet: bool) -> Result<Self> {
         Self::build(key, internet, false).await

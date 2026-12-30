@@ -1,4 +1,18 @@
 /target/
+/android/.gradle/
+/android/.idea/
+/android/local.properties
+/android/native/
+/android/build/
+/android/app/build/
+*.jks
+*.keystore
+*.p12
+*.dpapi
+*.lineage
+*.apk
+*.idsig
+signing.properties
 /dist/
 /apercus/
 /node_modules/
@@ -8,6 +22,7 @@
 filiroh.sqlite3*
 instance.lock
 WebView2/
+/Profil/
 Reçus/
 Envois/
 .filiroh-*.part

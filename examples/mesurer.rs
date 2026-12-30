@@ -39,6 +39,44 @@ async fn main() -> Result<()> {
     let app = App::open(dir.path().into(), dir.path().join("reçus")).await?;
     let conn = Connection::open(dir.path().join("filiroh.sqlite3"))?;
     seed(&conn)?;
+    if std::env::args().nth(1).as_deref() == Some("--historique") {
+        // Même vue et mêmes écritures pour les deux variantes. Comparer les
+        // messages reconstitués à une lecture intégrale après chaque changement.
+        println!("mode,essai,microsecondes,octets");
+        let mut req = json!({"cmd":"state","room":format!("{:032x}",1),
+            "limit":2000,"progressOnly":true,"historyDelta":true,"since":""});
+        let mut baseline = req.clone();
+        baseline.as_object_mut().unwrap().remove("since");
+        let mut rows: Vec<Value> = Vec::new();
+        for i in 0..=24 {
+            conn.execute(
+                "UPDATE room_posts SET text=? WHERE seq=2000",
+                [format!("Dernier message {i}")],
+            )?;
+            let start = Instant::now();
+            let (response, _) = app.state_json(&req)?;
+            let elapsed = start.elapsed().as_micros();
+            let result: Value = serde_json::from_str(&response)?;
+            let mode = if let Some(reuse) = result.get("reuse") {
+                let from = reuse["from"].as_u64().unwrap() as usize;
+                let count = reuse["count"].as_u64().unwrap() as usize;
+                rows = rows[from..from + count].to_vec();
+                "partiel"
+            } else {
+                rows.clear();
+                "complet"
+            };
+            rows.extend(result["messages"].as_array().unwrap().iter().cloned());
+            req["since"] = result["revision"].clone();
+            let check: Value = serde_json::from_str(&app.state_json(&baseline)?.0)?;
+            ensure!(rows.len() == 2000 && &rows == check["messages"].as_array().unwrap());
+            if i > 0 {
+                println!("{mode},{i},{elapsed},{}", response.len());
+            }
+        }
+        app.shutdown().await;
+        return Ok(());
+    }
     let scenarios = [
         ("accueil", json!({})),
         ("prive_100", json!({"peer":format!("{:064x}",1)})),

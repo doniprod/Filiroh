@@ -74,6 +74,29 @@ impl Receiver {
         self.entries = read_index(&mut self.index, &self.meta).inspect_err(|_| {
             let _ = self.index.set_len(0);
         })?;
+        #[cfg(target_os = "android")]
+        {
+            // Vérifier dès l'index que chaque chemin tiendra pendant le
+            // classement et après publication, même avec le suffixe « (9999) ».
+            let ready = self.part.with_extension("tree.part").join("ready");
+            let parent = self
+                .part
+                .parent()
+                .context("Dossier de réception incorrect.")?;
+            let name_len = (self.meta.name.len() + 7).min(libc::NAME_MAX as usize);
+            let prefix = ready
+                .as_os_str()
+                .len()
+                .max(parent.as_os_str().len() + 1 + name_len);
+            if self
+                .entries
+                .iter()
+                .any(|e| prefix + 1 + e.path.len() >= libc::PATH_MAX as usize)
+            {
+                self.index.set_len(0)?;
+                bail!("Un chemin du dossier est trop long pour le stockage Android.");
+            }
+        }
         self.index.sync_all()?;
         let mut stage = Stage::open(&self.part, &self.meta)?;
         stage.recover(&self.entries)?;
@@ -174,7 +197,9 @@ impl Receiver {
         let stage = self.stage.context("Réception de dossier incomplète.")?;
         // Windows peut refuser temporairement un renommage pendant que
         // l’Explorateur énumère le répertoire. Réessayer sans recopier.
+        #[cfg(windows)]
         let mut delays = [10, 30, 90, 270].into_iter();
+        #[cfg(windows)]
         let path = loop {
             match stage.publish(&self.part, &self.meta.name) {
                 Ok(path) => break path,
@@ -190,6 +215,8 @@ impl Receiver {
                 Err(e) => return Err(e),
             }
         };
+        #[cfg(target_os = "android")]
+        let path = stage.publish(&self.part, &self.meta.name)?;
         // À partir du renommage, la réception est acquise. Les deux fichiers
         // administratifs ne contiennent aucun octet du contenu utilisateur.
         if stage.remove().is_ok() {
@@ -298,10 +325,13 @@ mod tests {
             receiver.push(&stream, &|| false)?;
             receiver.checkpoint()?;
         }
+        #[cfg(windows)]
         let first = header(dir)
             .with_extension("tree.part")
             .join("parts/00000.part");
-        let mark = files::win::named_streams(&File::open(&first)?)?;
+        #[cfg(windows)]
+        let mark = files::platform::named_streams(&File::open(&first)?)?;
+        #[cfg(windows)]
         if mark {
             fs::remove_file(first.with_extension("part:Zone.Identifier"))?;
         }
@@ -311,6 +341,7 @@ mod tests {
         assert_eq!(tx, (stream.len() as u64).to_be_bytes());
         for e in &entries {
             assert_eq!(fs::read(out.join(&e.path))?, b"abc");
+            #[cfg(windows)]
             if mark {
                 let mut zone = out.join(&e.path).into_os_string();
                 zone.push(":Zone.Identifier");
@@ -450,7 +481,10 @@ mod tests {
             .with_extension("tree.part")
             .join("parts/00001.part");
         fs::remove_file(&piece)?;
+        #[cfg(windows)]
         fs::hard_link(&target, &piece)?;
+        #[cfg(target_os = "android")]
+        std::os::unix::fs::symlink(&target, &piece)?;
         let next = [&[1u8], &stream[head + 10..]].concat();
         assert!(
             files::download(

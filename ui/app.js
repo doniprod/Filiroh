@@ -1,5 +1,8 @@
 'use strict';
 
+const android = !!window.FilirohAndroid;
+if (android) document.documentElement.classList.add('android');
+
 // Only native code reads local files or communicates with Iroh.
 let sequence = 0;
 const requests = new Map();
@@ -9,7 +12,8 @@ function call(cmd, fields = {}) {
     const timeout = setTimeout(() => {
       requests.delete(seq);
       reject(new Error('Filiroh ne répond pas. Réessayez dans un instant.'));
-    }, fields?.paths || ['pick', 'group_pick', 'directory_pick', 'choose_folder', 'choose_photo'].includes(cmd) ? 3600000 : 30000);
+    }, fields?.paths || ['pick', 'group_pick', 'directory_pick', 'choose_folder', 'choose_photo'].includes(cmd)
+      || (android && ['reveal', 'room_reveal'].includes(cmd)) ? 3600000 : 30000);
     requests.set(seq, {resolve, reject, timeout});
     try {
       window.ipc.postMessage(JSON.stringify({seq, cmd, ...fields}));
@@ -41,6 +45,7 @@ const icons = {
   clip: 'M20 11 11 20a5.65 5.65 0 0 1-8-8l9-9a4 4 0 0 1 5.65 5.65l-8.8 8.8a2.1 2.1 0 0 1-3-3L14 6.3',
   wifi: 'M2 8a15 15 0 0 1 20 0M5 12a10.5 10.5 0 0 1 14 0m-11 4a6 6 0 0 1 8 0m-4 3h.1',
   globe: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM2 12h20m-10 10c-6-4-6-16 0-20 6 4 6 16 0 20Z',
+  external: 'M14 4h6v6m0-6L10 14M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5',
   copy: 'M9 10a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2ZM15 5V4a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h.5',
   person: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0',
   camera: 'M3 6h4l2-3h6l2 3h4q1 0 1 1v12q0 1-1 1H3q-1 0-1-1V7q0-1 1-1ZM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z',
@@ -72,6 +77,7 @@ const scene = '<svg class="scene" preserveAspectRatio="xMidYMin slice" viewBox="
 function tool(action, glyph, label, cls = '') {
   return `<button type="button" class="tool ${cls}" data-action="${action}" title="${label}" aria-label="${label}">${icon(glyph)}</button>`;
 }
+const backButton = android ? tool('home','arrow','Retour à la liste','back') : '';
 function initials(name) {
   const words = name.trim().split(/\s+/);
   const last = words.length > 1 ? words.at(-1) : '';
@@ -110,6 +116,9 @@ const normalize = text => String(text ?? '').toLowerCase().normalize('NFD').repl
 const shortId = id => id.slice(0, 10) + '…' + id.slice(-10);
 const contactName = c => c.name || shortId(c.id);
 const clockFormat = new Intl.DateTimeFormat('fr-FR', {hour:'2-digit',minute:'2-digit'});
+const shortDate = new Intl.DateTimeFormat('fr-FR', {day:'2-digit',month:'2-digit'});
+const longDate = new Intl.DateTimeFormat('fr-FR', {dateStyle:'long'});
+const volumeFormat = new Intl.NumberFormat('fr-FR', {maximumFractionDigits:1});
 const time = ts => clockFormat.format(ts);
 const day = ts => new Date(ts).toDateString();
 function when(ts, detailed = false) {
@@ -118,13 +127,13 @@ function when(ts, detailed = false) {
   yesterday.setDate(yesterday.getDate() - 1);
   if (day(ts) === day(Date.now())) return detailed ? 'Aujourd’hui' : time(ts);
   if (day(ts) === day(yesterday)) return 'Hier';
-  return new Date(ts).toLocaleDateString('fr-FR', detailed ? {dateStyle:'long'} : {day:'2-digit', month:'2-digit'});
+  return (detailed ? longDate : shortDate).format(ts);
 }
 function bytes(n) {
   const units = ['o', 'Ko', 'Mo', 'Go', 'To'];
   let i = 0;
   while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
-  return n.toLocaleString('fr-FR', {maximumFractionDigits:1}) + ' ' + units[i];
+  return volumeFormat.format(n) + ' ' + units[i];
 }
 
 let state, peer = '', groupId = '', roomId = '', limit = 100, filesOnly = false;
@@ -193,7 +202,7 @@ function profileForm(initial) {
   return `<form id="profile">
     ${photoEditor(me)}
     <label class="field-label" for="name">Votre pseudo</label>
-    <input required maxlength="32" id="name" name="name" autocomplete="off" placeholder="Par exemple, Alex" value="${escapeHtml(me.name)}" autofocus>
+    <input required maxlength="32" id="name" name="name" autocomplete="off" placeholder="Par exemple, Alex" value="${escapeHtml(me.name)}" ${android ? '' : 'autofocus'}>
     <fieldset><legend class="field-label">Mode de connexion</legend>
       ${radio(true, 'Réseau local et Internet', 'À distance, avec un relais Iroh si besoin.', 'globe')}
       ${radio(false, 'Réseau local uniquement', 'Sur le même réseau, sans relais Internet.', 'wifi')}
@@ -217,17 +226,18 @@ function welcome() {
       </div>
     </section>
   </main>`;
-  $('#name').focus();
+  if (!android) $('#name').focus();
 }
 function shell() {
   app.innerHTML = `<main class="shell">
     <aside>
       <div class="brand-row">
         <button class="wordmark" data-action="home" title="Accueil">${brand}</button>
-        ${tool('add','invite','Ajouter un ami','primary')}
+        ${android ? `<button class="primary" data-action="add">${icon('invite',18)} Ajouter un ami</button>` : tool('add','invite','Ajouter un ami','primary')}
       </div>
       <label class="search">${icon('search',18)}<input type="search" aria-label="Rechercher un ami, une discussion ou un groupe" id="search" placeholder="Ami, discussion, groupe"></label>
       <div id="contacts"></div>
+      <div id="update-notice" role="status"></div>
       <div class="aside-footer">
         <button class="share" data-action="share">${icon('id')} Mon identifiant</button>
         <button class="self" title="Mon profil et mes réglages" data-action="settings" id="self"></button>
@@ -236,8 +246,31 @@ function shell() {
     <section id="main"></section>
   </main>`;
 }
+function updatePane() {
+  if (android) $('.shell').classList.toggle('view-open', !!(peer || roomId || groupId));
+}
+function loadSelection() {
+  updatePane();
+  $('#main').innerHTML = '<div class="loading">Chargement…</div>';
+  refresh();
+}
+// Le bouton Retour d'Android dépile d'abord les panneaux superposés.
+if (android) window.filirohBack = () => {
+  const themes = $('#theme-picker');
+  if (themes.open) themes.close();
+  else if (modal.open) modal.close();
+  else if ($('.filters') && !$('.filters').hidden) filters(false);
+  else if (peer || roomId || groupId) select('');
+  else if ($('#search')?.value) {
+    $('#search').value = '';
+    sidebar();
+  } else return false;
+  return true;
+};
 function sidebar() {
   draftsDirty = false;
+  // Le téléphone n'affiche jamais la liste en même temps que le fil.
+  if (android && (peer || roomId || groupId)) return;
   const {contacts, me} = state;
   const term = normalize($('#search').value.trim());
   const visible = contacts.filter(c => c.kind !== 'blocked' && (normalize(c.name).includes(term) || c.id.includes(term)));
@@ -261,7 +294,9 @@ function sidebar() {
     + group('Conversations', visible.filter(c => c.kind === 'friend'))
     + group('En attente', visible.filter(c => c.kind === 'outgoing'));
   const noContacts = !term && !visible.length && !groupsById.size && !state.rooms?.length;
-  update('#contacts', list + (noContacts ? `<div class="no-contacts">${icon('chat', 28)}Vos conversations<br>apparaîtront ici.</div>` : ''));
+  const empty = android ? `<div class="vignette">${scene}</div><strong>Votre première conversation</strong>
+    Ajoutez un ami sur le même Wi-Fi ou échangez vos identifiants Filiroh.` : `${icon('chat', 28)}Vos conversations<br>apparaîtront ici.`;
+  update('#contacts', list + (noContacts ? `<div class="no-contacts">${empty}</div>` : ''));
   update('#self', `${avatar(me, false)}<span><strong dir="auto">${escapeHtml(me.name)}</strong>
     <small>${icon(me.internet ? 'globe' : 'wifi', 14)} ${me.internet ? 'Local et Internet' : 'Réseau local'}</small></span>${icon('gear')}`);
 }
@@ -278,7 +313,8 @@ function sectionTitle(key, title, size, unread, collapsed, term) {
   return `<h3>${size && !term ? `<button data-action="toggle-section" data-section="${key}" aria-expanded="${!collapsed}">${icon(collapsed ? 'right' : 'down',14)} ${title}</button>` : title}
     ${count}${size ? tool(action,'add',label) : ''}</h3>`;
 }
-const byName = (a, b) => a.name.localeCompare(b.name, 'fr', {numeric:true});
+const namesOrder = new Intl.Collator('fr', {numeric:true});
+const byName = (a, b) => namesOrder.compare(a.name, b.name);
 const childrenOf = id => subgroups.get(id) || [];
 const countLabel = (n, term) => n + ' ' + term + (n > 1 ? 's' : '');
 let allFriends = [];
@@ -360,9 +396,8 @@ function selectGroup(id) {
   peer = roomId = '';
   withChildren = true;
   openBatches.clear();
-  $('#search').value = '';
-  $('#main').innerHTML = '<div class="loading">Chargement…</div>';
-  refresh();
+  if (!android) $('#search').value = '';
+  loadSelection();
 }
 
 function recipientList(items, selected, title, labels = null) {
@@ -431,7 +466,7 @@ function editGroup(current, parentId = '') {
 function confirmGroupDelete() {
   const group = groupsById.get(groupId);
   const descendants = treeRows().filter(g => ancestry(g.id).some(a => a.id === groupId));
-  showModal('Supprimer le groupe ?', `<p>Vous allez supprimer de ce PC le groupe <strong dir="auto">${escapeHtml(group.name)}</strong>${descendants.length > 1 ? ' et tous ses sous-groupes (' + (descendants.length - 1) + ')' : ''}, ainsi que le suivi des envois.</p>
+  showModal('Supprimer le groupe ?', `<p>Vous allez supprimer de cet appareil le groupe <strong dir="auto">${escapeHtml(group.name)}</strong>${descendants.length > 1 ? ' et tous ses sous-groupes (' + (descendants.length - 1) + ')' : ''}, ainsi que le suivi des envois.</p>
     <p>Les contacts, les conversations privées et les transferts en cours seront conservés.</p>
     <div class="actions">
       <button class="secondary" data-action="close" autofocus>Annuler</button>
@@ -442,9 +477,10 @@ function confirmGroupDelete() {
 function showGroup() {
   $('#main').innerHTML = `<div class="thread group-view">
     <header>
+      ${backButton}
       <div id="group-heading"></div>
       <button class="secondary subgroup room-origin" data-action="room-from-group" aria-label="Créer une discussion avec les destinataires" title="Créer une discussion avec les destinataires">${icon('chat',17)} <span>Créer une discussion</span></button>
-      <button class="secondary subgroup" data-action="new-child">${icon('add',17)} Sous-groupe</button>
+      <button class="secondary subgroup" data-action="new-child" aria-label="Créer un sous-groupe">${icon('add',17)} <span>Sous-groupe</span></button>
       ${tool('edit-group','edit','Modifier le groupe et ses membres')}
     </header>
     <div class="group-body">
@@ -668,13 +704,12 @@ function selectRoom(id) {
   if (modal.open) modal.close();
   foldedSections.delete('rooms');
   if (id === roomId && $('#text')) return $('#text').focus();
-  $('#search').value = '';
+  if (!android) $('#search').value = '';
   peer = groupId = lastMessage = lastRead = query = '';
   roomId = id;
   limit = 100;
   filesOnly = false;
-  $('#main').innerHTML = '<div class="loading">Chargement…</div>';
-  refresh();
+  loadSelection();
 }
 
 const rosterKey = r => r.members.map(m => m.id).sort().join(',');
@@ -753,7 +788,7 @@ function roster(room) {
     const show = canPost(room) && m.kind !== 'invited' && m.id !== state.me.id;
     const route = roomRoute(m);
     const path = {direct:'En ligne · Direct', relay:'En ligne · Relais Iroh', offline:'Hors ligne'}[route];
-    const hint = route === 'offline' ? 'Aucune liaison avec ce PC pour le moment.' :
+    const hint = route === 'offline' ? 'Aucune liaison avec cet appareil pour le moment.' :
       route === 'relay' ? 'Connexion via un relais Iroh' : 'Connexion directe à cet appareil';
     return `<div>
       ${show ? avatar({...m,kind:'friend',route}) : avatar(m,false)}
@@ -769,6 +804,7 @@ function roster(room) {
 function roomInvite(room) {
   const creator = contact(room.owner) || room.members.find(m => m.id === room.owner);
   update('#main .room-invite', `<div class="invite-panel">
+    ${backButton}
     ${roomMark()}<h2 dir="auto">${escapeHtml(room.name)}</h2>
     <p><strong dir="auto">${escapeHtml(creator?.name || shortId(room.owner))}</strong> vous invite à une discussion de groupe. Votre admission sera confirmée quand vous serez tous les deux en ligne.</p>
     ${roster(room)}
@@ -794,7 +830,7 @@ function roomDetails() {
       </div>
       <div id="room-roster"></div>`}
     <div class="section management">
-      ${archived(r) ? `<button class="plain danger" data-action="room-delete">${icon('trash',18)} Supprimer de ce PC</button>`
+      ${archived(r) ? `<button class="plain danger" data-action="room-delete">${icon('trash',18)} Supprimer de cet appareil</button>`
         : `<button class="plain danger" data-action="room-leave">${icon('x',18)} ${own ? 'Fermer' : 'Quitter'} la discussion</button>`}
     </div>`, 'room-details');
   if (!archived(r)) refreshRoomDetails(r);
@@ -804,7 +840,7 @@ function confirmRoom(deleting) {
   const r = currentRoom();
   if (!r) return;
   const [title,warning,label] = deleting
-    ? ['Supprimer de ce PC','L’historique sera effacé sur ce PC. Les fichiers déjà téléchargés seront conservés.', 'Supprimer']
+    ? ['Supprimer de cet appareil','L’historique sera effacé sur cet appareil. Les fichiers déjà téléchargés seront conservés.', 'Supprimer']
     : r.kind === 'owner'
     ? ['Fermer la discussion','Les échanges cesseront sur chaque appareil dès réception de la fermeture. Les historiques locaux et les fichiers reçus seront conservés.', 'Fermer la discussion']
     : r.kind === 'invited'
@@ -826,8 +862,8 @@ function updateRoom(r) {
   const subtitle = inactive ? (r.kind === 'left' ? 'Discussion quittée' : 'Discussion fermée') :
     memberCount(r) + (members.length > 1 ? ' · ' + availability : '');
   update('#partner', `${roomMark()}<span><strong dir="auto" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</strong>
-    <small title="${subtitle}">${subtitle}</small></span>`);
-  const note = inactive ? 'Lecture seule. Votre historique et les fichiers reçus restent sur ce PC.'
+    <small title="${subtitle}">${android && !inactive ? memberCount(r) : subtitle}</small></span>`);
+  const note = inactive ? 'Lecture seule. Votre historique et les fichiers reçus restent sur cet appareil.'
     : pendingSync(r) ? roomAccess(r)
     : own && members.length === 1 ? (r.members.length > 1
       ? 'Restez en ligne pour confirmer l’arrivée des invités.' : 'Ajoutez des amis pour reprendre la discussion.')
@@ -865,6 +901,7 @@ function identity(id) {
 function requestPanel(c) {
   const incoming = c.kind === 'incoming';
   return `<section class="request">
+    ${backButton}
     ${avatar(c, false)}
     <h2 dir="auto">${escapeHtml(contactName(c))}</h2>
     <p>${incoming ? 'Vous a envoyé une demande. Vérifiez son identifiant avec cette personne avant de l’accepter.'
@@ -878,15 +915,16 @@ function requestPanel(c) {
   </section>`;
 }
 function composer(isGroup = false) {
-  const prompt = roomId ? 'Répondre à tout le monde…' : isGroup ? 'Écrire au groupe…' : 'Écrire un message…';
+  const prompt = android ? 'Message…' : roomId ? 'Répondre à tout le monde…' : isGroup ? 'Écrire au groupe…' : 'Écrire un message…';
   const transfer = roomId ? 'room-pick' : isGroup ? 'group-pick' : 'pick';
+  const submit = isGroup ? 'Vérifier l’envoi' : 'Envoyer';
   return `<div class="composer-wrap">
       <form class="composer" id="compose">
         ${tool(transfer, 'clip', roomId ? 'Partager avec la discussion' : isGroup ? 'Proposer des fichiers au groupe' : 'Proposer des fichiers à cet ami')}
         ${tool('directory-pick','folder','Ajouter un dossier')}
-        <textarea rows="1" id="text" maxlength="8000" aria-label="Message" placeholder="${prompt}" title="Glissez vos fichiers ou dossiers ici. Entrée pour envoyer, Maj + Entrée pour changer de ligne"></textarea>
+        <textarea rows="1" id="text" maxlength="8000" aria-label="Message" placeholder="${prompt}" ${android ? '' : 'title="Glissez vos fichiers ou dossiers ici. Entrée pour envoyer, Maj + Entrée pour changer de ligne"'}></textarea>
         <small id="count" hidden></small>
-        <button type="submit" class="tool primary" aria-label="${isGroup ? 'Vérifier l’envoi' : 'Envoyer'}" title="${isGroup ? 'Vérifier l’envoi' : 'Envoyer'} (Entrée)" disabled>${icon('send')}</button>
+        <button type="submit" class="tool primary" aria-label="${submit}" title="${submit}${android ? '' : ' (Entrée)'}" disabled>${icon('send')}</button>
         <div id="drop" hidden>${icon('download',22)} Déposer les fichiers ou dossiers ici</div>
       </form>
     </div>`;
@@ -895,14 +933,15 @@ function chat(room = null) {
   const details = room ? 'room-details' : 'details';
   $('#main').innerHTML = `<div class="thread ${room ? 'room-thread' : ''}">
     <header>
+      ${backButton}
       <button class="partner" data-action="${details}" id="partner"></button>
-      ${archived(room) ? '' : tool('destination','download','Dossier de téléchargement de la conversation')}
-      ${tool('find','search','Rechercher dans la conversation (Ctrl+F)')}
+      ${android || archived(room) ? '' : tool('destination','download','Dossier de téléchargement de la conversation')}
+      ${tool('find','search',android ? 'Rechercher dans la conversation' : 'Rechercher dans la conversation (Ctrl+F)')}
       ${tool('files','folder','Fichiers et dossiers partagés')}
       ${room ? tool('room-details','people','Détails et participants') : tool('details','info','Détails du contact')}
     </header>
     <div class="filters" hidden>
-      <label class="search">${icon('search',18)}<input type="search" aria-label="Rechercher dans la conversation" id="query" placeholder="Rechercher dans la conversation"></label>
+      <label class="search">${icon('search',18)}<input type="search" aria-label="Rechercher dans la conversation" id="query" placeholder="${android ? 'Rechercher…' : 'Rechercher dans la conversation'}"></label>
       <button data-action="files" class="chip">${icon('file',16)} Fichiers</button>
       ${tool('close-search','x','Fermer la recherche')}
     </div>
@@ -918,10 +957,10 @@ function chat(room = null) {
   if (!$('#text')) return;
   $('#text').value = drafts.get(draftKey()) || '';
   resizeComposer();
-  if (!modal.open) $('#text').focus();
+  if (!android && !modal.open) $('#text').focus();
 }
 function updatePartner(c) {
-  const route = {direct:'Connexion directe', relay:'Via un relais Iroh', offline:'Hors ligne'}[c.route];
+  const route = {direct:android ? 'En direct' : 'Connexion directe', relay:android ? 'Relais Iroh' : 'Via un relais Iroh', offline:'Hors ligne'}[c.route];
   update('#partner', `${avatar(c)}<span><strong dir="auto">${escapeHtml(contactName(c))}</strong>
     <small>${icon('lock',13)} ${route}</small></span>`);
 }
@@ -951,7 +990,11 @@ function attachment(message, readOnly) {
       break;
     case 'done':
       label = mine ? 'Envoyé' : 'Reçu';
-      if (!mine) controls = command('reveal', 'folder', 'Voir dans le dossier');
+      if (!mine) {
+        if (!android) controls = command('reveal', 'folder', 'Voir dans le dossier');
+        else if (isDirectory(file)) controls = command('reveal', 'folder', 'Enregistrer le dossier');
+        else controls = command('save-file', 'download', 'Enregistrer') + command('reveal', 'send', 'Partager');
+      }
       break;
     case 'declined':
       label = 'Refusé';
@@ -1009,7 +1052,8 @@ function updateLatest() {
   const log = $('#log');
   if (!log) return;
   pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 70;
-  $('.latest').hidden = pinned;
+  const latest = log.nextElementSibling;
+  if (latest.hidden !== pinned) latest.hidden = pinned;
 }
 function scrollEnd() {
   const log = $('#log');
@@ -1070,7 +1114,31 @@ function timeline(forceEnd = false) {
 
   // Ce cache appartient au fil affiché. Changer de conversation le libère.
   const prev = log.historyView || {rows:new Map(), articles:[]};
-  const rows = new Map(), articles = [], markup = [], fresh = [], progress = [];
+  const today = day(Date.now()), progress = [];
+  // Un pseudo peut être partagé par plusieurs participants, ou appartenir à
+  // un ancien membre. Les changements de connexion n'affectent pas l'auteur.
+  const names = new Map();
+  for (const member of room?.members || []) {
+    const name = normalize(member.name);
+    names.set(name, names.has(name) ? null : member.id);
+  }
+  const ambiguous = (name, author) => names.has(name) && names.get(name) !== author;
+  // Une modification d'un contact, une jauge ou un changement de route ne
+  // justifie pas de reconstruire les index et les séparateurs de l'historique.
+  if (displayed.length && displayed.length === prev.articles.length &&
+      prev.today === today && prev.more === more && prev.limit === limit &&
+      prev.articles.every((row,i) => row.message.id === displayed[i].id &&
+        sameBubble(row.message,displayed[i]) && row.duplicate === ambiguous(row.name,displayed[i].author))) {
+    for (let i = 0; i < displayed.length; i++) {
+      if (displayed[i].file) trackProgress(prev.articles[i],displayed[i],progress);
+    }
+    if (progress.length) {
+      const anchor = !keepEnd && visibleAnchor(log,prev.articles,prev.rows);
+      finishTimeline(log,room,progress,keepEnd,anchor);
+    } else if (forceEnd) scrollEnd();
+    return;
+  }
+  const rows = new Map(), articles = [], markup = [], fresh = [];
   let reordered = false;
   function create(html, row) {
     markup.push(html);
@@ -1088,16 +1156,9 @@ function timeline(forceEnd = false) {
     label('#empty', filesOnly || query ? '<div class="empty-chat">Aucun résultat dans les messages chargés.</div>'
       : archived(room) ? '<div class="empty-chat">Aucun message dans cet historique.</div>'
       : `<div class="empty-chat">${icon('chat',31)}<strong>Commencez la conversation</strong>
-          <span>${room ? 'Les messages et les fichiers seront visibles par tous les membres.' : 'Écrivez un message ou déposez un fichier ici.'}</span></div>`);
+          <span>${room ? 'Les messages et les fichiers seront visibles par tous les membres.' : 'Écrivez un message ou joignez un fichier.'}</span></div>`);
   }
 
-  // Un pseudo peut être partagé par plusieurs participants, ou appartenir à
-  // un ancien membre. Les changements de connexion n'affectent pas l'auteur.
-  const names = new Map();
-  for (const member of room?.members || []) {
-    const name = normalize(member.name);
-    names.set(name, names.has(name) ? null : member.id);
-  }
   let previousDate = '';
   for (const m of displayed) {
     const old = prev.rows.get(m.id);
@@ -1107,7 +1168,7 @@ function timeline(forceEnd = false) {
       previousDate = date;
     }
     const name = room && !m.mine ? (old && old.message.name === m.name ? old.name : normalize(m.name)) : null;
-    const duplicate = names.has(name) && names.get(name) !== m.author;
+    const duplicate = ambiguous(name,m.author);
     let row = old;
     if (!old || old.duplicate !== duplicate || !sameBubble(old.message,m)) {
       row = create(bubble(m,room,duplicate), {
@@ -1119,6 +1180,7 @@ function timeline(forceEnd = false) {
     articles.push(row);
   }
   const structure = reordered || fresh.length || rows.size !== prev.rows.size;
+  log.historyView = {rows, articles, today, more, limit};
   if (!structure && !progress.length) {
     if (forceEnd) scrollEnd();
     return;
@@ -1133,6 +1195,10 @@ function timeline(forceEnd = false) {
         row.node = node;
         node = node.nextElementSibling;
       }
+      if (!prev.rows.size) {
+        log.append(template.content);
+        return finishTimeline(log,room,progress,keepEnd,anchor);
+      }
     }
     // Retirer d'abord les anciennes lignes évite de déplacer 1 999 messages
     // et de perdre la sélection quand le premier sort de la fenêtre chargée.
@@ -1144,7 +1210,6 @@ function timeline(forceEnd = false) {
       if (cursor === node) cursor = cursor.nextElementSibling;
       else log.insertBefore(node,cursor);
     }
-    log.historyView = {rows, articles};
   }
   finishTimeline(log,room,progress,keepEnd,anchor);
 }
@@ -1166,7 +1231,8 @@ function resizeComposer() {
   const text = $('#text');
   if (!text) return;
   text.style.height = 'auto';
-  text.style.height = Math.min(120, text.scrollHeight) + 'px';
+  const maxHeight = android ? Math.max(24, Math.min(120, window.innerHeight * .24)) : 120;
+  text.style.height = Math.min(maxHeight, text.scrollHeight) + 'px';
   $('#compose button[type=submit]').disabled = !text.value.trim() || !!$('#compose [data-action=group-pick]:disabled');
   $('#count').hidden = text.value.length < 7600;
   $('#count').textContent = 8000 - text.value.length;
@@ -1180,7 +1246,7 @@ function filters(open, files = false) {
   $('header [data-action=find]').classList.toggle('active', open && !files);
   if (!open) {
     $('#query').value = query = '';
-    $('#text')?.focus();
+    if (!android) $('#text')?.focus();
   } else if (!files) $('#query').focus();
   timeline(true);
 }
@@ -1191,6 +1257,8 @@ function showModal(title, body, panel = '') {
     <h2 id="modal-title">${title}</h2>${tool('close','x','Fermer')}
   </div>${body}<div id="errors" role="status" aria-live="polite"></div>`;
   modal.dataset.panel = panel;
+  // Ne pas masquer les appareils proches ou la liste des membres avec le clavier.
+  if (android) modal.querySelector('input[autofocus], textarea[autofocus]')?.removeAttribute('autofocus');
   if (!modal.open) modal.showModal();
   modal.scrollTop = 0;
   modal.querySelector('[autofocus]')?.focus();
@@ -1245,6 +1313,48 @@ function destinationDialog() {
     <div id="folder-controls">${folderControls(true)}</div>
     <p>Les téléchargements en cours ou en pause gardent leur emplacement initial.</p>`, 'destination');
 }
+// Un accord donné en mode Internet ne vaut jamais pour le réseau local seul.
+const startupChecks = {internet:true, local:false};
+for (const mode of Object.keys(startupChecks)) {
+  try {
+    const saved = localStorage.getItem('filiroh.updates.' + mode);
+    if (saved !== null) startupChecks[mode] = saved === 'true';
+  } catch { /* Conserver les valeurs par défaut si le stockage est inaccessible. */ }
+}
+const updateMode = () => state.me.internet ? 'internet' : 'local';
+let updateStatus = '', checkingUpdates = false, availableRelease = null, dismissedTag = '';
+function showUpdates() {
+  const release = availableRelease;
+  update('#update-notice', release && release.tag !== dismissedTag ? `
+    <button type="button" data-action="open-release">
+      <strong>Filiroh ${escapeHtml(release.version)} disponible</strong>
+      <span>Voir sur GitHub ${icon('external',15)}</span>
+    </button>
+    ${tool('dismiss-release','x','Masquer cette mise à jour')}` : '');
+  const status = $('#update-status');
+  if (!status) return;
+  status.textContent = checkingUpdates ? 'Recherche en cours…' : updateStatus;
+  $('[data-action="check-updates"]').disabled = checkingUpdates;
+  $('#about [data-action="open-release"]').hidden = !release;
+}
+async function checkUpdates(manual = false) {
+  if (checkingUpdates) return;
+  checkingUpdates = true;
+  showUpdates();
+  try {
+    const result = await call('check_updates', {manual, localOptIn:!state.me.internet && startupChecks.local});
+    availableRelease = result.status === 'available' ? result : null;
+    if (availableRelease) updateStatus = `Filiroh ${result.version} est disponible.`;
+    else if (result.status === 'current') updateStatus = 'Filiroh est à jour.';
+    else updateStatus = `Aucune version stable pour ${android ? 'Android' : 'Windows'} sur GitHub.`;
+  } catch (error) {
+    // Un échec au démarrage reste consultable dans « À propos ».
+    updateStatus = error.message || 'Impossible de joindre GitHub.';
+  } finally {
+    checkingUpdates = false;
+    showUpdates();
+  }
+}
 function about(version) {
   return `<section id="about" aria-labelledby="about-title" hidden>
     <div class="about-brand">
@@ -1253,6 +1363,20 @@ function about(version) {
         ${version ? `<small>Version ${escapeHtml(version)}</small>` : ''}
       </div>
       <div class="vignette">${scene}</div>
+    </div>
+    <div class="update-check">
+      <h4>Mises à jour</h4>
+      <label class="startup-check">
+        <input type="checkbox" id="startup-check" ${startupChecks[updateMode()] ? 'checked' : ''}>
+        <span>Vérifier sur GitHub au démarrage
+          <small>${state.me.internet ? 'Pour le mode « Réseau local et Internet ».' : 'Autoriser une connexion à GitHub en mode local. Les échanges restent sur le réseau local.'}</small>
+        </span>
+      </label>
+      <p id="update-status" role="status"></p>
+      <div>
+        <button type="button" class="secondary" data-action="check-updates">${icon('retry',17)} Vérifier sur GitHub</button>
+        <button type="button" class="primary" data-action="open-release" hidden>Voir sur GitHub ${icon('external',16)}</button>
+      </div>
     </div>
     <p>Filiroh relie vos appareils en Wi-Fi ou par Internet pour échanger des messages, des fichiers et des dossiers.</p>
     <p class="private-note">${icon('lock',16)} <span>Iroh chiffre les connexions entre appareils, même lorsqu’elles passent par un relais.</span></p>
@@ -1273,15 +1397,19 @@ function settings() {
       <h4>État du réseau</h4>
       <div id="network"></div>
     </section>
-    <section class="section">
+    ${android ? `<section class="section">
+      <h4>Fichiers reçus</h4>
+      <p>Les téléchargements restent dans Filiroh. Avant de désinstaller l’application, conservez vos fichiers ailleurs avec « Enregistrer » ou « Enregistrer le dossier » dans la conversation.</p>
+    </section>` : `<section class="section">
       <h4>Dossier de téléchargement par défaut</h4>
       <div id="folder-controls">${folderControls(false)}</div>
-    </section>
+    </section>`}
     ${blocked.length ? `<section class="section">
       <h4>Contacts bloqués</h4>${blocked.map(c => `<div class="blocked">
         <span><strong dir="auto">${escapeHtml(contactName(c))}</strong><small>${shortId(c.id)}</small></span>
         <button data-action="remove" data-peer="${c.id}" class="plain">Débloquer</button></div>`).join('')}
     </section>` : ''}`, 'settings');
+  showUpdates();
   refreshNetwork();
 }
 function refreshNetwork() {
@@ -1301,12 +1429,12 @@ function details() {
 }
 function confirmContact(action, id) {
   const c = contact(id);
-  const deleting = 'Cette action efface le contact et son historique sur ce PC. Les fichiers déjà reçus sont conservés.';
+  const deleting = 'Cette action efface le contact et son historique sur cet appareil. Les fichiers déjà reçus sont conservés.';
   const [label, warning] = action === 'block'
-    ? ['Bloquer', 'Les échanges et les transferts avec cette personne seront interrompus. Votre historique restera sur ce PC.']
+    ? ['Bloquer', 'Les échanges et les transferts avec cette personne seront interrompus. Votre historique restera sur cet appareil.']
     : ({
       incoming:['Refuser la demande', 'Cette demande sera retirée de votre liste.'],
-      outgoing:['Annuler la demande', 'La demande et le contact seront retirés de ce PC.'],
+      outgoing:['Annuler la demande', 'La demande et le contact seront retirés de cet appareil.'],
       friend:['Supprimer', deleting],
       blocked:['Débloquer', 'Le déblocage supprime aussi l’historique local. Les fichiers reçus sont conservés. Une nouvelle demande sera nécessaire pour discuter.'],
     })[c.kind];
@@ -1324,7 +1452,7 @@ window.dragging = active => {
 function fileList(paths, directories) {
   const note = directories.some(Boolean)
     ? `<p class="room-tip">Un message par dossier, sous-dossiers et fichiers masqués inclus. La réception nécessite Filiroh 0.6 ou plus récent.</p>
-       <p>Gardez Filiroh ouvert et conservez les dossiers et leur contenu intacts jusqu’à la fin des téléchargements.</p>` : '';
+       <p>${android ? 'Filiroh copie votre sélection dans son espace privé. Gardez l’application ouverte pendant le transfert.' : 'Gardez Filiroh ouvert et conservez les dossiers et leur contenu intacts jusqu’à la fin des téléchargements.'}</p>` : '';
   return `<ul class="file-list">${paths.map((path,i) => {
     const name = path.split(/[\\/]/).pop();
     return `<li>${icon(directories[i] ? 'folder' : 'file',18)} <bdi>${escapeHtml(name)}</bdi></li>`;
@@ -1356,7 +1484,7 @@ window.onFiles = (paths, directories = []) => {
     const r = currentRoom();
     dropped = {room:roomId, paths};
     showModal('Partager avec la discussion ?', `
-      <p>Tous les membres de <strong dir="auto">${escapeHtml(r.name)}</strong> pourront télécharger cette sélection, y compris les invités une fois admis.${directories.some(Boolean) ? '' : ' Gardez Filiroh ouvert et les originaux à leur emplacement pour permettre les téléchargements.'}</p>
+      <p>Tous les membres de <strong dir="auto">${escapeHtml(r.name)}</strong> pourront télécharger cette sélection, y compris les invités une fois admis.${directories.some(Boolean) ? '' : android ? ' Gardez Filiroh ouvert pendant le transfert.' : ' Gardez Filiroh ouvert et les originaux à leur emplacement pour permettre les téléchargements.'}</p>
       ${fileList(paths, directories)}
       <div class="actions">
         <button class="secondary" data-action="close">Annuler</button>
@@ -1388,8 +1516,7 @@ function select(id) {
   lastMessage = lastRead = query = '';
   filesOnly = false;
   sidebar();
-  $('#main').innerHTML = '<div class="loading">Chargement…</div>';
-  refresh();
+  loadSelection();
 }
 function markRead() {
   const c = roomId ? currentRoom() : contact();
@@ -1407,16 +1534,18 @@ function render() {
     return;
   }
   if (!$('.shell')) shell();
+  if (!updateStatus && !checkingUpdates && startupChecks[updateMode()]) checkUpdates();
   indexGroups();
   if (groupId && !groupsById.has(groupId)) groupId = '';
   const room = currentRoom();
   if (roomId && !room) roomId = '';
   const c = contact();
   if (peer && (!c || c.kind === 'blocked')) peer = '';
+  updatePane();
   sidebar();
   const main = $('#main');
   const view = room ? 'room-' + room.id + room.kind : groupId ? 'group-' + groupId : peer ? peer + c.kind : 'home';
-  if (main.dataset.view !== view || main.querySelector('.loading')) {
+  if (main.dataset.view !== view || main.firstElementChild?.classList.contains('loading')) {
     if (modal.open && (modal.dataset.panel.startsWith('room-') || ['destination','offer'].includes(modal.dataset.panel))) modal.close();
     main.dataset.view = view;
     if (room?.kind === 'invited') main.innerHTML = '<section class="room-invite"></section>';
@@ -1448,18 +1577,18 @@ function render() {
   if (modal.open && $('#folder-controls')) update('#folder-controls', folderControls(modal.dataset.panel === 'destination'));
 }
 
-// Seul le sondage périodique peut réutiliser la révision du dernier écran
-// affiché. Une action locale en attente garde la priorité sur le sondage.
+// Une action locale en attente garde la priorité sur le sondage.
 let busy = false, pending = false, lastError = '', lastView, draftsDirty = false;
-let pollTimer, pollDelay;
+let pollTimer, pollDelay, unreadRevision = '';
 function scheduleRefresh() {
   const active = m => m.status === 'transferring' || m.relay_bytes_per_second != null;
-  const visibleTransfer = state?.messages?.some(active) ||
-    state?.broadcasts?.some(batch => batch.deliveries.some(active));
-  const delay = visibleTransfer && !document.hidden ? 300 : 1000;
+  const paused = (android && document.hidden) || (state && !state.me.name);
+  const visibleTransfer = !document.hidden && (state?.messages?.some(active) ||
+    state?.broadcasts?.some(batch => batch.deliveries.some(active)));
+  const delay = paused ? 0 : visibleTransfer ? 300 : 1000;
   if (delay === pollDelay) return;
   clearInterval(pollTimer);
-  pollTimer = setInterval(() => refresh(true), delay);
+  if (delay) pollTimer = setInterval(() => refresh(true), delay);
   pollDelay = delay;
 }
 function sameView(view) {
@@ -1513,7 +1642,22 @@ function applyTransfers(changes) {
   if (relayChanged) scheduleRefresh();
   return true;
 }
-async function refresh(poll = false) {
+// Le moteur peut omettre un préfixe intact de la nouvelle fenêtre. Un ajout
+// au bout d'un fil plein en décale le début dans l'ancien tableau (from > 0).
+function restoreHistory(result, view, since) {
+  if (result.reuse == null) return true;
+  const {from, count} = result.reuse;
+  const old = state?.messages;
+  if (!since || since !== state?.revision || !sameView(lastView) ||
+      (!view.peer && !view.room) || state.peer !== view.peer || (state.room || '') !== view.room ||
+      result.peer !== view.peer || (result.room || '') !== view.room || result.group ||
+      !Array.isArray(old) || !Array.isArray(result.messages) ||
+      !Number.isSafeInteger(from) || from < 0 || !Number.isSafeInteger(count) || count < 0 ||
+      from + count > old.length || count + result.messages.length > view.limit) return false;
+  result.messages = old.slice(from, from + count).concat(result.messages);
+  return true;
+}
+async function refresh(poll = false, allowRevision = poll) {
   if (busy) {
     if (!poll) pending = true;
     return;
@@ -1521,12 +1665,24 @@ async function refresh(poll = false) {
   busy = true;
   do {
     pending = false;
+    if (poll && document.hidden) {
+      // Le moteur actualise le titre et la barre des tâches de Windows.
+      // Un moteur plus ancien reçoit une requête d'accueil sans discussion.
+      if (android) break;
+      try {
+        const home = await call('state', {unreadOnly:true,peer:'',group:'',room:'',limit:1,since:unreadRevision,progressOnly:true});
+        unreadRevision = home.revision || '';
+      } catch { unreadRevision = ''; }
+      if (!document.hidden) pending = true;
+      poll = false;
+      continue;
+    }
     const view = {peer, group:groupId, room:roomId, limit};
     const today = day(Date.now());
-    const since = poll && sameView(lastView) && lastView.day === today ? state?.revision || '' : '';
-    poll = false;
+    const since = allowRevision && sameView(lastView) && lastView.day === today ? state?.revision || '' : '';
+    poll = allowRevision = false;
     try {
-      const result = await call('state', {...view, since, progressOnly:true});
+      const result = await call('state', {...view, since, progressOnly:true, historyDelta:true});
       if (!sameView(view)) continue;
       if (result.unchanged || result.transfers != null) {
         if (result.transfers != null) {
@@ -1546,6 +1702,12 @@ async function refresh(poll = false) {
           if ($('#log')) markRead();
         }
       } else {
+        if (!restoreHistory(result,view,since)) {
+          if (!since) throw new Error('Historique incomplet.');
+          lastView = null;
+          pending = true;
+          continue;
+        }
         state = result;
         refreshPhotos();
         render();
@@ -1580,6 +1742,14 @@ async function handleButton(button) {
     case 'share': return share();
     case 'add': return addFriend();
     case 'settings': return settings();
+    case 'check-updates': return checkUpdates(true);
+    case 'open-release':
+      if (availableRelease) return call('open_release', {tag:availableRelease.tag});
+      return;
+    case 'dismiss-release':
+      dismissedTag = availableRelease.tag;
+      showUpdates();
+      return;
     case 'about': {
       const panel = $('#about');
       panel.hidden = !panel.hidden;
@@ -1706,9 +1876,13 @@ async function handleButton(button) {
     case 'close-search': return filters(false);
     case 'more': limit = Math.min(2000, limit + 200); break;
     case 'latest': return scrollEnd();
+    case 'save-file':
+      if (android) await call(room ? 'room_reveal' : 'reveal', {peer,room,id,save:true});
+      return;
     case 'download': case 'decline': case 'cancel': case 'retry': case 'reveal':
       if (room) await call('room_' + action, {room,id});
       else await call(action, {peer,id});
+      if (action === 'reveal') return;
       break;
   }
   refresh();
@@ -1760,11 +1934,22 @@ document.addEventListener('submit', async event => {
         area.focus();
       }
     }
-    refresh();
+    refresh(false, form.id === 'compose');
   } catch (error) { report(error); }
   finally { delete form.dataset.busy; }
 });
 document.addEventListener('input', ({target}) => {
+  if (target.id === 'startup-check') {
+    const mode = updateMode();
+    try {
+      localStorage.setItem('filiroh.updates.' + mode, String(target.checked));
+      startupChecks[mode] = target.checked;
+      if (target.checked && !updateStatus) checkUpdates();
+    } catch {
+      target.checked = startupChecks[mode];
+      toast('Impossible de mémoriser ce réglage sur cet appareil.', true);
+    }
+  }
   if (target.id === 'name') update('#photo-initials',profileInitials(target.value));
   if (target.id === 'recursive') { withChildren = target.checked; updateGroup(); }
   if (target.name === 'member') updateChecked();
@@ -1789,7 +1974,7 @@ document.addEventListener('input', ({target}) => {
 });
 document.addEventListener('keydown', event => {
   if (event.isComposing || modal.open) return;
-  if (event.target.id === 'text' && event.key === 'Enter' && !event.shiftKey) {
+  if (!android && event.target.id === 'text' && event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault();
     $('#compose').requestSubmit();
   } else if (event.ctrlKey && event.key.toLowerCase() === 'k' && $('#search')) {
@@ -1800,9 +1985,18 @@ document.addEventListener('keydown', event => {
     filters(true);
   } else if (event.key === 'Escape' && $('.filters') && !$('.filters').hidden) filters(false);
 });
-window.addEventListener('focus', () => refresh());
-document.addEventListener('visibilitychange', scheduleRefresh);
-window.addEventListener('resize', () => pinned ? scrollEnd() : updateLatest());
+function refreshVisible() {
+  if (!document.hidden) refresh(true);
+}
+window.addEventListener('focus', refreshVisible);
+document.addEventListener('visibilitychange', () => {
+  scheduleRefresh();
+  refreshVisible();
+});
+window.addEventListener('resize', () => {
+  if (android) resizeComposer();
+  pinned ? scrollEnd() : updateLatest();
+});
 refresh();
 scheduleRefresh();
 

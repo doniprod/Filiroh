@@ -1,0 +1,343 @@
+package fr.doniprod.filiroh;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Collections;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Une page locale, les sélections et les partages restent pilotés par Android. */
+public final class MainActivity extends Activity {
+    private static final String ORIGIN = "https://filiroh.invalid";
+    private static final int PICK = 42;
+    private static final ExecutorService COMMANDS = Executors.newSingleThreadExecutor();
+    private static final ExecutorService COPIES = Executors.newSingleThreadExecutor();
+    private static final ExecutorService UPDATES = Executors.newSingleThreadExecutor();
+    private WebView page;
+    private WifiManager.MulticastLock multicast;
+    private JSONObject pending;
+    private File exporting;
+    private String selected;
+    private long selectedAt;
+
+    @Override public void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        FrameLayout screen = new FrameLayout(this);
+        screen.setBackgroundColor(Color.rgb(16, 87, 80));
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            screen.setOnApplyWindowInsetsListener((view, insets) -> {
+                android.graphics.Insets edges = insets.getInsets(
+                        android.view.WindowInsets.Type.systemBars() |
+                        android.view.WindowInsets.Type.displayCutout() |
+                        android.view.WindowInsets.Type.ime());
+                view.setPadding(edges.left, edges.top, edges.right, edges.bottom);
+                return android.view.WindowInsets.CONSUMED;
+            });
+        }
+        TextView loading = new TextView(this);
+        loading.setGravity(android.view.Gravity.CENTER);
+        loading.setTextColor(Color.WHITE);
+        loading.setTextSize(20);
+        loading.setText(R.string.app_name);
+        screen.addView(loading);
+        setContentView(screen);
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
+        }
+        COMMANDS.execute(() -> {
+            try {
+                Bridge.start(this, getFilesDir());
+                runOnUiThread(() -> {
+                    if (!isDestroyed() && !isFinishing()) showPage(screen);
+                });
+            } catch (Exception | LinkageError e) {
+                runOnUiThread(() -> loading.setText(getString(R.string.startup_error, message(e))));
+            }
+        });
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void showPage(FrameLayout screen) {
+        page = new WebView(this);
+        WebSettings settings = page.getSettings();
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setDomStorageEnabled(true);
+        settings.setJavaScriptEnabled(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        page.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                return true;
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                return resource(req.getUrl());
+            }
+        });
+        Ipc ipc = new Ipc();
+        page.addJavascriptInterface(ipc, "FilirohAndroid");
+        page.addJavascriptInterface(ipc, "ipc");
+        screen.removeAllViews();
+        screen.addView(page);
+        page.loadUrl(ORIGIN + "/index.html");
+    }
+
+    private WebResourceResponse resource(Uri url) {
+        try {
+            String path = url.getPath();
+            if ("https".equals(url.getScheme()) && "filiroh.invalid".equals(url.getAuthority())
+                    && path != null) {
+                if (path.matches("/photo/[0-9a-f]{64}")) {
+                    byte[] data = Bridge.photo(path.substring(7));
+                    if (data.length > 0) return new WebResourceResponse("image/jpeg", null,
+                            new ByteArrayInputStream(data));
+                }
+                if (path.matches("/(index[.]html|app[.]js|themes[.]js|themes[.]css|style[.]css)")) {
+                    String mime = path.endsWith("html") ? "text/html" :
+                            path.endsWith("js") ? "application/javascript" : "text/css";
+                    InputStream data = getAssets().open(path.substring(1));
+                    return new WebResourceResponse(mime, "utf-8", 200, "OK",
+                            Collections.singletonMap("Content-Security-Policy",
+                                    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+                                    "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-src 'none'"), data);
+                }
+            }
+        } catch (IOException ignored) { }
+        return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
+                Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
+    }
+
+    @Override public void onStart() {
+        super.onStart();
+        // La découverte mDNS est facultative. Le code Wi-Fi fonctionne sans multicast.
+        try {
+            WifiManager wifi = getApplicationContext().getSystemService(WifiManager.class);
+            if (wifi != null) {
+                multicast = wifi.createMulticastLock("Filiroh:mdns");
+                multicast.setReferenceCounted(false);
+                multicast.acquire();
+            }
+        } catch (SecurityException ignored) { multicast = null; }
+    }
+
+    @Override public void onStop() {
+        if (multicast != null && multicast.isHeld()) multicast.release();
+        multicast = null;
+        super.onStop();
+    }
+
+    @Override public void onDestroy() {
+        if (page != null) {
+            ((FrameLayout) page.getParent()).removeView(page);
+            page.destroy();
+            page = null;
+        }
+        super.onDestroy();
+    }
+
+    // Android 8 à 12. Dès Android 13, onCreate installe OnBackInvokedDispatcher.
+    @SuppressLint("GestureBackNavigation")
+    @Override public void onBackPressed() { goBack(); }
+
+    private void goBack() {
+        if (page == null) { moveTaskToBack(true); return; }
+        page.evaluateJavascript("window.filirohBack?.() === true", result -> {
+            if (!"true".equals(result)) moveTaskToBack(true);
+        });
+    }
+
+    private static String message(Throwable e) {
+        String text = e.getMessage();
+        return text == null || text.isEmpty() ? "Action impossible sur cet appareil." : text;
+    }
+
+    private void reply(JSONObject request, String result) {
+        int seq = request.optInt("seq");
+        runOnUiThread(() -> {
+            if (page != null) page.evaluateJavascript(
+                    "window.reply(" + seq + ",...JSON.parse(" + JSONObject.quote(result) + "))", null);
+        });
+    }
+
+    private void error(JSONObject request, Exception e) {
+        reply(request, new JSONArray().put(JSONObject.NULL).put(message(e)).toString());
+    }
+
+    private final class Ipc {
+        @JavascriptInterface public void postMessage(String raw) {
+            COMMANDS.execute(() -> {
+                JSONObject request;
+                try { request = new JSONObject(raw); }
+                catch (Exception invalid) { return; }
+                try { handle(request); }
+                catch (Exception e) { error(request, e); }
+            });
+        }
+    }
+
+    private void handle(JSONObject request) throws Exception {
+        String cmd = request.getString("cmd");
+        switch (cmd) {
+            case "check_updates":
+                // L’attente de GitHub ne doit bloquer ni la messagerie ni les sélections.
+                UPDATES.execute(() -> {
+                    try { reply(request, Bridge.command(request.toString())); }
+                    catch (Exception e) { error(request, e); }
+                });
+                return;
+            case "open_release":
+                // Le moteur valide le numéro et construit lui-même l’adresse GitHub.
+                JSONArray release = new JSONArray(Bridge.command(request.toString()));
+                if (!release.isNull(1)) { reply(request, release.toString()); return; }
+                launchExternal(request, new Intent(Intent.ACTION_VIEW, Uri.parse(release.getString(0)))
+                        .addCategory(Intent.CATEGORY_BROWSABLE));
+                return;
+            case "copy":
+                String text = request.getString("text");
+                runOnUiThread(() -> {
+                    getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Filiroh", text));
+                    reply(request, "[null,null]");
+                });
+                return;
+            case "choose_photo": case "pick": case "group_pick": case "directory_pick":
+                choose(request, null);
+                return;
+            case "reveal": case "room_reveal":
+                JSONArray response = new JSONArray(Bridge.command(request.toString()));
+                if (!response.isNull(1)) { reply(request, response.toString()); return; }
+                File received = new File(response.getString(0)).getCanonicalFile();
+                File downloads = new File(getFilesDir(), "Recus").getCanonicalFile();
+                if (!received.toPath().startsWith(downloads.toPath()) || downloads.equals(received))
+                    throw new IOException("Élément inaccessible.");
+                if (received.isDirectory() || request.optBoolean("save")) choose(request, received);
+                else launchExternal(request, Documents.shareFile(this, received));
+                return;
+            case "offer": case "group_send": case "room_send":
+                if ("offer".equals(cmd) || request.has("paths")) {
+                    String allowed = selected;
+                    selected = null;
+                    if (allowed == null || !allowed.equals(request.getJSONArray("paths").toString())
+                            || SystemClock.elapsedRealtime() - selectedAt > 300000)
+                        throw new IOException("Sélection expirée. Choisissez à nouveau les fichiers.");
+                }
+                break;
+        }
+        reply(request, Bridge.command(request.toString()));
+    }
+
+    private void launchExternal(JSONObject request, Intent intent) {
+        runOnUiThread(() -> {
+            if (page == null || isFinishing()) return;
+            try {
+                startActivity(intent);
+                reply(request, "[null,null]");
+            } catch (Exception e) {
+                error(request, "open_release".equals(request.optString("cmd"))
+                        ? new IOException("Impossible d’ouvrir GitHub. Vérifiez votre navigateur par défaut.", e)
+                        : e);
+            }
+        });
+    }
+
+    private void choose(JSONObject request, File source) {
+        runOnUiThread(() -> {
+            if (page == null) return;
+            if (pending != null) {
+                error(request, new IOException("Une sélection est déjà en cours."));
+                return;
+            }
+            pending = request;
+            exporting = source;
+            String cmd = request.optString("cmd");
+            boolean photo = "choose_photo".equals(cmd);
+            Intent intent;
+            if (source != null && source.isFile()) {
+                intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType(Documents.mime(source.getName())).putExtra(Intent.EXTRA_TITLE, source.getName());
+            } else if (source != null || "directory_pick".equals(cmd)) {
+                intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            } else {
+                intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType(photo ? "image/*" : "*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, !photo);
+            }
+            try { startActivityForResult(intent, PICK); }
+            catch (Exception e) { pending = null; exporting = null; error(request, e); }
+        });
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != PICK || pending == null) return;
+        JSONObject request = pending;
+        File source = exporting;
+        pending = null;
+        exporting = null;
+        if (result != RESULT_OK || data == null) {
+            reply(request, "[null,null]");
+            return;
+        }
+        COPIES.execute(() -> {
+            try {
+                if (source != null) {
+                    boolean directory = source.isDirectory();
+                    if (directory) Documents.exportTree(this, source, data.getData());
+                    else Documents.exportFile(this, source, data.getData());
+                    runOnUiThread(() -> Toast.makeText(this, directory ? "Dossier enregistré." :
+                            "Fichier enregistré.", Toast.LENGTH_SHORT).show());
+                    reply(request, "[null,null]");
+                    return;
+                }
+                String cmd = request.getString("cmd");
+                if ("choose_photo".equals(cmd)) {
+                    File photo = Documents.importPhoto(this, data.getData());
+                    try { reply(request, Bridge.preparePhoto(photo.getAbsolutePath())); }
+                    finally { photo.delete(); }
+                    return;
+                }
+                File outbox = new File(getFilesDir(), "EnvoisAndroid");
+                String[] files = "directory_pick".equals(cmd)
+                        ? new String[] { Documents.importTree(this, data.getData(), outbox) }
+                        : Documents.importFiles(this, data, outbox);
+                JSONArray paths = new JSONArray(files);
+                if ("pick".equals(cmd)) {
+                    JSONObject offer = new JSONObject().put("cmd", "offer")
+                            .put("peer", request.getString("peer")).put("paths", paths);
+                    COMMANDS.execute(() -> reply(request, Bridge.command(offer.toString())));
+                } else {
+                    COMMANDS.execute(() -> {
+                        selected = paths.toString();
+                        selectedAt = SystemClock.elapsedRealtime();
+                        reply(request, new JSONArray().put(paths).put(JSONObject.NULL).toString());
+                    });
+                }
+            } catch (Exception e) { error(request, e); }
+        });
+    }
+}

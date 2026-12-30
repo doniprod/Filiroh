@@ -2,7 +2,7 @@
 //! dépasse l'index, son préfixe reste la seule référence pour une reprise.
 //! En cas d'interruption, l'appelant écarte les pièces avant de recommencer.
 use super::{Entry, piece};
-use crate::files::{self, win};
+use crate::files::{self, platform};
 use anyhow::{Context, Result, ensure};
 use std::{
     fs::{self, File},
@@ -50,7 +50,7 @@ fn convert<const N: usize>(
     let path = stage.join("migration.tmp");
     let mut options = File::options();
     options.read(true).write(true).create_new(true);
-    win::configure(&mut options, true);
+    platform::configure(&mut options, true);
     let mut buffer = vec![0; 2 * N];
     let (left, right) = buffer.split_at_mut(N);
     let block = N as u64;
@@ -63,7 +63,7 @@ fn convert<const N: usize>(
         }
         ensure!(!cancelled(), "Réception interrompue.");
         let mut out = options.open(&path)?;
-        win::protect(&out, &path)?;
+        platform::protect(&out, &path)?;
 
         // La tête (de 1 octet à 4 Mio) reste aussi dans
         // l'original jusqu'au renommage. Le reste est un nombre entier
@@ -98,7 +98,7 @@ fn convert<const N: usize>(
         }
         out.sync_all()?;
         ensure!(!cancelled(), "Réception interrompue.");
-        win::rename(&out, &piece(stage, index))?;
+        platform::rename(&out, &path, &piece(stage, index))?;
         legacy.set_len(start)?;
         allocate(legacy, start)?;
     }
@@ -118,7 +118,7 @@ fn copy_block(input: &mut File, start: u64, out: &mut File, buffer: &mut [u8]) -
 // jusqu’à la fermeture du fichier. Ne réserver que la fin du bloc à écrire
 // et libérer la queue de l’ancienne réception après chaque troncature.
 fn allocate(file: &File, len: u64) -> Result<()> {
-    match win::allocate(file, len) {
+    match platform::allocate(file, len) {
         Err(err) if err.kind() == std::io::ErrorKind::Unsupported => Ok(()),
         result => result.context("Impossible d’ajuster l’espace de la réception précédente."),
     }
@@ -135,7 +135,7 @@ mod tests {
         fs::create_dir(dir.path().join("parts"))?;
         let mut options = File::options();
         options.read(true).write(true).create_new(true);
-        win::configure(&mut options, true);
+        platform::configure(&mut options, true);
         let mut legacy = options.open(dir.path().join("old.part"))?;
         legacy.write_all(bytes)?;
         Ok((dir, legacy))

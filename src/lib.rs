@@ -1,5 +1,7 @@
 //! Filiroh's local command interface. The WebView never receives the private key
 //! or a peer-supplied path. Each profile is independent.
+#[cfg(target_os = "android")]
+mod android;
 mod archives;
 mod db;
 mod destinations;
@@ -11,6 +13,7 @@ mod rooms;
 mod speed;
 mod transfer;
 mod tree;
+mod updates;
 mod view;
 mod wire;
 
@@ -29,6 +32,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::Semaphore;
+pub use updates::release_url;
 use uuid::Uuid;
 
 fn now() -> i64 {
@@ -88,8 +92,35 @@ struct Inner {
 }
 
 impl App {
+    // Les tests Rust sur l'émulateur tournent sans JVM. Garder les clés de
+    // leurs profils éphémères uniquement en mémoire pendant le test.
+    #[cfg(all(test, target_os = "android"))]
     pub async fn open(profile: PathBuf, downloads: PathBuf) -> Result<Self> {
-        let (db, key) = db::open(&profile).context("Ouverture du profil Filiroh impossible.")?;
+        static KEYS: std::sync::LazyLock<Mutex<HashMap<Vec<u8>, Vec<u8>>>> =
+            std::sync::LazyLock::new(Default::default);
+        let (db, key) = db::open(&profile, |data, encrypt| {
+            if encrypt {
+                let id = Uuid::new_v4().as_bytes().to_vec();
+                KEYS.lock().insert(id.clone(), data.to_vec());
+                Ok(id)
+            } else {
+                KEYS.lock()
+                    .get(data)
+                    .cloned()
+                    .context("Profil de test inconnu")
+            }
+        })?;
+        Self::start(profile, downloads, db, key).await
+    }
+
+    #[cfg(windows)]
+    pub async fn open(profile: PathBuf, downloads: PathBuf) -> Result<Self> {
+        let (db, key) =
+            db::open(&profile, db::dpapi).context("Ouverture du profil Filiroh impossible.")?;
+        Self::start(profile, downloads, db, key).await
+    }
+
+    async fn start(profile: PathBuf, downloads: PathBuf, db: Db, key: SecretKey) -> Result<Self> {
         let (name, internet) = db.profile()?;
         let partials = destinations::install(&db, &downloads)?;
         let archive_cache = profile.join("Envois");
@@ -131,8 +162,9 @@ impl App {
                     continue;
                 };
                 let old = inner.network.lock().clone();
+                let busy = !inner.jobs.lock().is_empty();
                 if let Some(old) = old
-                    && old.needs_rebind()
+                    && old.needs_rebind(busy)
                     && let Ok(new) = Network::bind(inner.key.clone(), false).await
                 {
                     inner.network.lock().replace(new.clone());
@@ -294,6 +326,17 @@ impl App {
         let id = field("id");
         match cmd {
             "state" => return Ok(serde_json::to_value(self.screen(&v)?)?),
+            "check_updates" => {
+                if v["manual"] != true {
+                    let (name, internet) = self.0.db.lock().profile()?;
+                    ensure!(
+                        !name.is_empty() && (internet || v["localOptIn"] == true),
+                        "Recherche automatique désactivée en mode local."
+                    );
+                }
+                return updates::check().await;
+            }
+            "open_release" => return Ok(Value::String(release_url(field("tag"))?)),
             cmd if cmd.starts_with("room_") => return self.room_command(cmd, &v),
             "group_save" => {
                 return Ok(json!(

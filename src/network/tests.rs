@@ -727,3 +727,20 @@ async fn switch_modes_while_connected() {
     a.shutdown().await;
     b.shutdown().await;
 }
+
+#[test]
+fn same_subnet_uses_wifi_and_new_interfaces_wait_for_active_transfers() {
+    let cellular = (IpAddr::from([10, 0, 2, 15]), 24);
+    let wifi = (IpAddr::from([10, 0, 2, 16]), 24);
+    let ethernet = (IpAddr::from([192, 168, 2, 15]), 24);
+    let mut available = vec![cellular, wifi, ethernet];
+    prioritize_wifi(&mut available, &[wifi]);
+    assert_eq!(available, [wifi, ethernet]);
+    assert!(!changed_interfaces(&[wifi], &available, true));
+    assert!(changed_interfaces(&[wifi], &available, false));
+    assert!(changed_interfaces(&[wifi], &[ethernet], true));
+    assert!(changed_interfaces(&[wifi], &[(wifi.0, 28)], true));
+    let mut fallback = vec![cellular, ethernet];
+    prioritize_wifi(&mut fallback, &[]);
+    assert_eq!(fallback, [cellular, ethernet]);
+}

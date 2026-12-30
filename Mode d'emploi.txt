@@ -1,11 +1,24 @@
-﻿FILIROH   |   Mode d’emploi   |   Version 0.6.2 pour Windows 64 bits
+﻿FILIROH   |   Mode d’emploi   |   Version 0.6.4 pour Windows 64 bits
 =================================================================
+
+Avec un téléphone Android, installez aussi Filiroh sur le téléphone. Chacun
+garde son profil. Sur le même Wi-Fi, utilisez « Ajouter un ami » ou échangez
+le code Wi-Fi. Pour une liaison à distance, activez « Réseau local et Internet »
+sur chaque appareil. Conservez l’application au premier plan sur le téléphone
+pendant les transferts.
 
 1. Se retrouver à deux
 -----------------------
 
-• Chacun extrait le ZIP sur son PC et ouvre Filiroh.exe. Aucun compte en ligne
-  à créer. Chaque profil possède son propre identifiant.
+• Extrayez tout le ZIP sur votre PC dans un dossier accessible en écriture.
+  Windows 64 bits et Microsoft Edge WebView2 Runtime sont nécessaires.
+  Choisissez le mode de lancement que vous utiliserez à chaque ouverture.
+  — Filiroh.exe retrouve votre profil Windows habituel.
+  — Filiroh-Portable.cmd crée un profil distinct dans le dossier « Profil »
+    à côté du programme. Vos réceptions vont par défaut dans « Profil\Reçus ».
+    La clé privée reste liée à votre compte Windows sur ce PC. Transporter
+    ce dossier sur un autre PC ne suffit pas pour y retrouver votre identité.
+  Aucun compte en ligne à créer. Chaque profil a son propre identifiant.
 • Choisissez un pseudo, puis un mode de connexion et cliquez sur Commencer.
   Le mode local seul est présélectionné. Pour discuter à distance, choisissez
   tous les deux « Réseau local et Internet ». Cliquez sur votre pseudo en bas
@@ -14,6 +27,20 @@
   dans la demande. Sur votre Wi-Fi domestique de confiance, les communications
   entrantes de Filiroh sur le réseau privé facilitent les connexions directes.
   Ne désactivez pas le pare-feu. Cette version ne porte pas de signature éditeur.
+
+Vérifier les mises à jour
+
+  • Cliquez sur votre pseudo, puis sur « À propos ». Le bouton « Vérifier
+    sur GitHub » lance une recherche immédiate.
+  • La case « Vérifier sur GitHub au démarrage » est cochée par défaut en
+    mode « Réseau local et Internet ». En mode local seul, cochez-la si vous
+    autorisez une connexion à GitHub pour cette recherche. Vos conversations
+    restent locales. Le choix est mémorisé séparément pour chaque mode.
+  • Quand une nouvelle version est disponible, cliquez sur « Voir sur GitHub »
+    au-dessus de votre profil. Téléchargez le ZIP Windows, fermez Filiroh,
+    extrayez le ZIP et lancez Filiroh.exe depuis le nouveau dossier.
+    En mode portable, remplacez les fichiers du programme au même endroit,
+    conservez « Profil » et relancez Filiroh-Portable.cmd.
 
 Pour inviter un ami, une seule demande suffit.
 
@@ -90,7 +117,7 @@ Envoyer des fichiers et des dossiers
   écrivez. Un cadre apparaît. Relâchez, vérifiez les noms et les destinataires
   puis confirmez. Votre brouillon de message reste disponible.
 • Si le pointeur affiche un sens interdit, fermez la version précédente,
-  ouvrez la 0.6.2 normalement puis refaites le geste depuis l’Explorateur
+  ouvrez la 0.6.4 normalement puis refaites le geste depuis l’Explorateur
   Windows dans une conversation ouverte. Le dépôt ne lance aucun envoi avant
   votre confirmation.
 • Vous pouvez aussi cliquer sur le dossier à côté du trombone pour choisir
@@ -138,7 +165,7 @@ Suivre la réception ou l’envoi
   pas un fichier inoffensif. Un fichier ZIP reçu reste fermé. Pour en
   extraire le contenu, utilisez « Extraire tout » dans l’Explorateur.
 • Pour profiter de toutes les améliorations de vitesse, installez la version
-  0.6.2 sur les deux PC. Aucun réglage supplémentaire n’est nécessaire.
+  0.6.4 sur les deux PC. Aucun réglage supplémentaire n’est nécessaire.
   Le débit peut varier selon le Wi-Fi et la connexion de chacun. Sur Internet,
   un relais peut limiter le débit même quand les deux PC sont rapides.
 • Pendant le transfert, le débit en Ko/s ou Mo/s apparaît sous le nom du
@@ -203,7 +230,7 @@ utilisez les listes de diffusion décrites à la section 4.
 
 Pour créer une discussion
 
-  1. Chaque participant ouvre Filiroh, de préférence en version 0.6.2. Seul
+  1. Chaque participant ouvre Filiroh, de préférence en version 0.6.4. Seul
      le créateur doit déjà être ami avec toutes les personnes qu’il invite.
   2. À gauche, sous « Discussions de groupe », cliquez sur « Créer une
      discussion » ou sur le +. Donnez-lui un nom, par exemple « Week-end au
@@ -237,7 +264,7 @@ Pour participer
 Discuter sans le créateur
 
   • Vous aviez déjà une discussion en version 0.3 ? Chacun lance la version
-    0.6.2 dans son nouveau dossier après avoir fermé l’ancienne. Gardez votre
+    0.6.4 dans son nouveau dossier après avoir fermé l’ancienne. Gardez votre
     profil. Chaque membre doit retrouver le créateur en ligne une première fois
     pour recevoir la liste actualisée. Inutile de recréer la discussion.
   • Pour un nouveau groupe, le créateur reste connecté le temps de valider
@@ -292,12 +319,12 @@ locales. En mode Internet, les services de découverte et de relais Iroh
 traitent aussi des informations de connexion. Il ne s’agit pas d’un service
 d’anonymat. Les relais publics ont des limites de débit et de disponibilité.
 
-Le dossier %LOCALAPPDATA%\Filiroh contient le profil de ce compte Windows.
+Le profil se trouve dans %LOCALAPPDATA%\Filiroh ou, en mode portable, dans
+le dossier « Profil » à côté du programme.
 La clé privée est protégée par Windows. Les messages, contacts, groupes, chemins
 et fichiers restent lisibles localement. Ne partagez jamais le dossier du profil.
-Le ZIP de distribution suffit à vos amis. Pour mettre l’application à jour,
-fermez l’ancienne version, puis lancez Filiroh.exe dans le nouveau dossier.
-Votre profil, vos contacts et votre historique sont repris automatiquement.
+Pour transmettre l’application à vos amis, envoyez le ZIP d’origine.
+En mode portable, ne recompressez jamais le dossier après l’avoir utilisé.
 
 7. Si la connexion ne se fait pas
 ----------------------------------

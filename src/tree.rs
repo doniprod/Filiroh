@@ -123,6 +123,12 @@ fn read_index(input: &mut impl Read, meta: &Meta) -> Result<Vec<Entry>> {
     Ok(entries)
 }
 
+#[cfg(target_os = "android")]
+fn rename_new(src: &Path, dst: &Path) -> io::Result<()> {
+    files::platform::rename_new(src, dst)
+}
+
+#[cfg(windows)]
 fn rename_new(src: &Path, dst: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::MoveFileW;
@@ -140,7 +146,9 @@ fn rename_new(src: &Path, dst: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs::{self, File};
+    use std::fs;
+    #[cfg(windows)]
+    use std::fs::File;
     use tempfile::tempdir;
     const TOKEN: &str = "577a76dbc99e43b982a14714b23165cd";
 
@@ -231,7 +239,8 @@ mod tests {
             .await?;
             assert_eq!(tx, (offset as u64).to_be_bytes());
             assert!(output.join("Été/vide").is_dir());
-            if files::win::named_streams(&File::open(output.join("z"))?)? {
+            #[cfg(windows)]
+            if files::platform::named_streams(&File::open(output.join("z"))?)? {
                 for name in ["z", "Été/猫.txt"] {
                     let mut zone = output.join(name).into_os_string();
                     zone.push(":Zone.Identifier");

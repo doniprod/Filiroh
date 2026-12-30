@@ -1,20 +1,83 @@
 // À lancer depuis le projet. Un chemin vers une autre version du dossier ui
 // permet de mesurer les deux versions sur la même instance de Chromium.
+// Ajouter --android pour la disposition téléphone avec le même pont simulé.
 const { chromium } = require('playwright');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+
+// Hors chronométrage. La fenêtre contient déjà 2 000 messages, dont un fichier.
+async function checkUpdates(mobile) {
+  const original = window.ipc, requests = [], replies = [];
+  window.ipc = { postMessage(raw) {
+    const request = JSON.parse(raw);
+    if (request.cmd !== 'state') throw Error('Commande inattendue');
+    requests.push(request);
+    window.reply(request.seq, replies.shift(), null);
+  }};
+  try {
+    replies.push({ ...state, revision: '1' });
+    await refresh();
+    const log = document.getElementById('log');
+    const previous = log.querySelectorAll('article');
+    const added = { ...state.messages.at(-1), id: 'f'.repeat(32), mine: false, text: 'Nouveau' };
+    const delta = { ...state, messages: [added], reuse: { from: 1, count: 1999 }, revision: '2' };
+    replies.push(delta);
+    await refresh(true);
+    if (!requests.at(-1).historyDelta || requests.at(-1).since !== '1' ||
+        state.messages.length !== 2000 || log.querySelector('article') !== previous[1] ||
+        log.lastElementChild.dataset.id !== added.id)
+      throw Error('Décalage incorrect de la discussion');
+
+    // Les indices de progression suivent le tableau reconstruit.
+    const index = state.messages.findIndex(m => m.file);
+    replies.push({ revision: '3', transfers: [{ index, progress: 980000 }] });
+    await refresh(true);
+    if (document.querySelector('progress').value !== 98) throw Error('Progression décalée');
+    replies.push({ ...delta, reuse: { from: 2, count: 1999 } },
+      { ...state, reuse: undefined, revision: '4' });
+    await refresh(true);
+    if (requests.at(-2).since !== '3' || requests.at(-1).since !== '' || state.revision !== '4')
+      throw Error('État complet manquant après un index incorrect');
+
+    const before = requests.length;
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    if (!mobile) replies.push({ unchanged: true });
+    await refresh(true);
+    if (mobile ? pollDelay !== 0 || requests.length !== before :
+        requests.length !== before + 1 || !requests.at(-1).unreadOnly || requests.at(-1).room || requests.at(-1).peer)
+      throw Error('Relecture inutile de la discussion masquée');
+    if (state.revision !== '4') throw Error('Discussion remplacée en arrière-plan');
+
+    replies.push({ unchanged: true, revision: '4' });
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if (pollDelay !== 300 || requests.at(-1).since !== '4' || replies.length)
+      throw Error('Absence de contrôle immédiat au retour');
+  } finally {
+    delete document.hidden;
+    window.ipc = original;
+  }
+}
+
 (async () => {
   const browser = await chromium.launch();
   try {
     console.log('Chromium', browser.version());
     const builds = {};
-    if (process.argv[2]) builds.before = path.resolve(process.argv[2]);
+    const android = process.argv.includes('--android');
+    const previous = process.argv.slice(2).find(arg => arg !== '--android');
+    if (previous) builds.before = path.resolve(previous);
     builds.after = path.resolve('ui');
     const runs = 15;
     const data = {};
     for (const [version, base] of Object.entries(builds)) {
-      const page = await browser.newPage({ viewport: { width: 1170, height: 790 } });
+      const page = await browser.newPage({
+        viewport: android ? { width: 390, height: 844 } : { width: 1170, height: 790 },
+        isMobile: android, hasTouch: android,
+      });
       const errors = [];
       page.on('pageerror', (err) => {
         errors.push(err);
@@ -30,7 +93,8 @@ const fs = require('node:fs');
           },
         });
       });
-      await page.addInitScript(() => {
+      await page.addInitScript(mobile => {
+        if (mobile) window.FilirohAndroid = {};
         window.setInterval = () => 0;
         const me = {
           id: 'f'.repeat(64),
@@ -88,9 +152,9 @@ const fs = require('node:fs');
           },
         };
         window.data = { sample, people, room };
-      });
+      }, android);
       await page.goto('https://filiroh.localhost/');
-      await page.waitForSelector('.home');
+      await page.waitForSelector('#contacts');
       for (const kind of ['private', 'room']) {
         const results = await page.evaluate(
           async ({ kind, runs }) => {
@@ -187,6 +251,10 @@ const fs = require('node:fs');
           { kind, runs },
         );
         data[version + '_' + kind] = results;
+        if (version === 'after') {
+          assert(results.retained && results.keptProgress);
+          await page.evaluate(checkUpdates, android);
+        }
         console.log(
           version,
           kind,
@@ -204,7 +272,7 @@ const fs = require('node:fs');
     }
     fs.mkdirSync('target', { recursive: true });
     fs.writeFileSync(
-      path.resolve('target/rendu.json'),
+      path.resolve(android ? 'target/rendu-android.json' : 'target/rendu.json'),
       JSON.stringify({ browser: browser.version(), runs, data }, null, 2),
     );
   } finally {

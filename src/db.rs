@@ -5,7 +5,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-fn dpapi(input: &mut [u8], encrypt: bool) -> Result<Vec<u8>> {
+#[cfg(windows)]
+pub(super) fn dpapi(input: &mut [u8], encrypt: bool) -> Result<Vec<u8>> {
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::{
         Foundation::LocalFree,
@@ -52,7 +53,10 @@ fn dpapi(input: &mut [u8], encrypt: bool) -> Result<Vec<u8>> {
     }
 }
 
-pub fn open(dir: &Path) -> Result<(Db, SecretKey)> {
+pub fn open(
+    dir: &Path,
+    mut protect: impl FnMut(&mut [u8], bool) -> Result<Vec<u8>>,
+) -> Result<(Db, SecretKey)> {
     std::fs::create_dir_all(dir)?;
     let conn = Connection::open(dir.join("filiroh.sqlite3"))?;
     conn.set_prepared_statement_cache_capacity(48);
@@ -92,8 +96,8 @@ pub fn open(dir: &Path) -> Result<(Db, SecretKey)> {
         .query_row("SELECT secret FROM profile", [], |r| r.get::<_, Vec<u8>>(0))
         .optional()?;
     let key = if let Some(mut blob) = encoded {
-        let mut plain = dpapi(&mut blob, false)
-            .context("Impossible de déverrouiller cette identité avec ce compte Windows.")?;
+        let mut plain = protect(&mut blob, false)
+            .context("Impossible de déverrouiller cette identité sur cet appareil.")?;
         let key = SecretKey::from_bytes(
             plain
                 .as_slice()
@@ -104,7 +108,10 @@ pub fn open(dir: &Path) -> Result<(Db, SecretKey)> {
         key
     } else {
         let key = SecretKey::generate();
-        let blob = dpapi(&mut key.to_bytes(), true)?;
+        let mut secret = key.to_bytes();
+        let blob = protect(&mut secret, true);
+        secret.fill(0);
+        let blob = blob?;
         conn.execute("INSERT INTO profile(id,secret) VALUES(1,?)", [blob])?;
         key
     };
@@ -124,7 +131,7 @@ pub struct Contact {
     pub route: &'static str,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Hash)]
 pub struct Message {
     pub id: String,
     pub mine: bool,
@@ -185,7 +192,7 @@ impl Message {
     pub fn path(&self) -> Result<&Path> {
         self.path
             .as_deref()
-            .context("Ce fichier n’est pas disponible sur ce PC.")
+            .context("Ce fichier n’est pas disponible sur cet appareil.")
     }
 }
 

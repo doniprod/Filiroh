@@ -6,6 +6,7 @@ use crate::{
     groups::{Broadcast, Group},
 };
 use serde::Serialize;
+use std::hash::{BuildHasher, RandomState};
 use std::{collections::HashSet, sync::atomic::Ordering::Relaxed, time::Instant};
 
 type Routes = Vec<(String, &'static str)>;
@@ -229,6 +230,50 @@ struct Stamp {
     external: i64,
     links: Links,
     progress_only: bool,
+    history_delta: bool,
+}
+
+impl Stamp {
+    fn same_history(&self, other: &Self) -> bool {
+        self.peer == other.peer
+            && self.room == other.room
+            && self.group == other.group
+            && self.limit == other.limit
+            && self.history_delta
+            && other.history_delta
+    }
+}
+
+#[derive(Serialize)]
+struct Reuse {
+    from: usize,
+    count: usize,
+}
+
+// Une seule empreinte par ligne, sans conserver les textes, les noms ou les
+// chemins. Si la fenêtre de lecture a glissé, retrouver sa première ligne.
+#[derive(Default)]
+struct History {
+    hashes: Vec<u64>,
+    seed: RandomState,
+}
+
+impl History {
+    fn update(&mut self, messages: &[Message], compatible: bool) -> Option<Reuse> {
+        let hashes: Vec<_> = messages.iter().map(|m| self.seed.hash_one(m)).collect();
+        let previous = std::mem::replace(&mut self.hashes, hashes);
+        if !compatible {
+            return None;
+        }
+        let first = self.hashes.first()?;
+        let from = previous.iter().position(|v| v == first)?;
+        let count = previous[from..]
+            .iter()
+            .zip(&self.hashes)
+            .take_while(|(a, b)| a == b)
+            .count();
+        Some(Reuse { from, count })
+    }
 }
 #[derive(Default)]
 pub(super) struct ViewCache {
@@ -236,6 +281,7 @@ pub(super) struct ViewCache {
     last: Option<Stamp>,
     transfers: Transfers,
     watches: Watches,
+    history: History,
 }
 #[derive(Serialize)]
 struct Profile {
@@ -280,6 +326,8 @@ pub(super) struct Screen {
     contacts: Vec<Contact>,
     peer: String,
     messages: Vec<Message>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reuse: Option<Reuse>,
     more: bool,
     groups: Vec<Group>,
     group: String,
@@ -387,6 +435,22 @@ impl App {
     /// Données sérialisées pour WebView2 et nombre de non-lus si actualisé.
     /// La sérialisation se fait sur le thread du moteur, avant l'envoi à la fenêtre.
     pub fn state_json(&self, request: &Value) -> Result<(String, Option<u64>)> {
+        if request["unreadOnly"] == true {
+            // Fenêtre Windows masquée. Les index (peer, unread) et (room,
+            // unread) suffisent, sans relire les textes, les contacts ou les
+            // transferts ni invalider la révision de la vue visible.
+            let db = self.0.db.lock();
+            let count =
+                db.0.prepare_cached(
+                    "SELECT coalesce((SELECT sum((SELECT count(*) FROM messages
+                    WHERE peer=c.id AND unread=1)) FROM contacts c),0) +
+                  coalesce((SELECT sum((r.kind='invited') +
+                    (SELECT count(*) FROM room_posts WHERE room=r.id AND unread=1))
+                    FROM rooms r),0)",
+                )?
+                .query_row([], |row| row.get::<_, i64>(0))?;
+            return Ok((r#"{"unchanged":true}"#.into(), Some(count as u64)));
+        }
         let response = self.screen(request)?;
         let unread = match &response {
             Response::Full(view) => Some(
@@ -444,6 +508,7 @@ impl App {
             limit,
             links,
             progress_only: request["progressOnly"] == true,
+            history_delta: request["historyDelta"] == true,
             changes: db.0.total_changes(),
             external: db
                 .0
@@ -471,6 +536,9 @@ impl App {
                             (new != watch.reading(&cache.transfers)).then_some(new)
                         })
                         .collect();
+                    // Les lignes modifiées dans la WebView ne correspondent
+                    // plus aux empreintes de la dernière vue complète.
+                    cache.history.hashes.clear();
                     cache.transfers = transfers;
                     cache.version = cache.version.wrapping_add(1);
                     return Ok(Response::Progress {
@@ -519,8 +587,22 @@ impl App {
             let ids: HashSet<_> = contacts.iter().map(|c| c.id.as_str()).collect();
             nearby.retain(|p| !ids.contains(p.as_str()));
         }
-        let revision = since.map(|_| {
+        let mut reuse = None;
+        let revision = since.map(|since| {
             let mut cache = self.0.view_cache.lock();
+            if stamp.history_delta {
+                let compatible = since.parse::<u64>().ok() == Some(cache.version)
+                    && cache
+                        .last
+                        .as_ref()
+                        .is_some_and(|last| stamp.same_history(last));
+                reuse = cache.history.update(&messages, compatible);
+                if let Some(prefix) = &reuse {
+                    messages.drain(..prefix.count);
+                }
+            } else {
+                cache.history.hashes.clear();
+            }
             cache.version = cache.version.wrapping_add(1);
             cache.last = Some(stamp);
             cache.transfers = transfers;
@@ -543,6 +625,7 @@ impl App {
             destination,
             contacts,
             messages,
+            reuse,
             groups,
             broadcasts,
             rooms,
@@ -608,6 +691,78 @@ mod tests {
             poll(&app, &mut req, Some(0))?;
             poll(&app, &mut req, None)?;
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn hidden_window_keeps_unread_count_and_visible_revision() -> Result<()> {
+        let (_dir, app) = fixture().await?;
+        let hidden = json!({"cmd":"state","unreadOnly":true});
+        assert_eq!(app.state_json(&hidden)?.1, Some(0));
+        {
+            let db = app.0.db.lock();
+            db.insert("alice", &uid(), false, "coucou", None, None)?;
+            db.0.execute_batch(
+                "
+                INSERT INTO rooms VALUES('a','c','Invitation','invited','e',1);
+                INSERT INTO rooms VALUES('b','c','Groupe','joined','e',1);
+                INSERT INTO room_posts(room,id,token,mine,author,name,ts,text,status,unread)
+                VALUES('b','m','k',0,'c','C',1,'Salut','received',1);",
+            )?;
+        }
+        let mut req = json!({"cmd":"state","peer":"alice","since":"","historyDelta":true});
+        poll(&app, &mut req, Some(3))?;
+        let (data, count) = app.state_json(&hidden)?;
+        assert_eq!(count, Some(3));
+        assert_eq!(data, r#"{"unchanged":true}"#);
+        poll(&app, &mut req, None)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn history_delta_only_reuses_exact_visible_rows_at_the_requested_revision() -> Result<()>
+    {
+        let (dir, app) = fixture().await?;
+        let mut req = json!({"cmd":"state","peer":"alice","since":"","limit":3,
+            "historyDelta":true,"progressOnly":true});
+        let insert = |text| {
+            app.0
+                .db
+                .lock()
+                .insert("alice", &uid(), true, text, None, None)
+        };
+        insert("premier")?;
+        insert("deuxième")?;
+        let first = poll(&app, &mut req, Some(0))?;
+        assert!(first.get("reuse").is_none());
+        let stale = req.clone();
+        insert("voici le troisième")?;
+        let append = poll(&app, &mut req, Some(0))?;
+        assert_eq!(append["reuse"], json!({"from":0,"count":2}));
+        assert_eq!(append["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(append["messages"][0]["text"], "voici le troisième");
+        insert("quatrième")?;
+        let shift = poll(&app, &mut req, Some(0))?;
+        assert_eq!(shift["reuse"], json!({"from":1,"count":2}));
+        assert_eq!(shift["messages"][0]["text"], "quatrième");
+        // Une correction d'une ligne de même identifiant invalide tout le suffixe.
+        let db = Connection::open(dir.path().join("filiroh.sqlite3"))?;
+        db.execute(
+            "UPDATE messages SET status='failed' WHERE text='voici le troisième'",
+            [],
+        )?;
+        let edit = poll(&app, &mut req, Some(0))?;
+        assert_eq!(edit["reuse"], json!({"from":0,"count":1}));
+        assert_eq!(edit["messages"][0]["status"], "failed");
+        assert_eq!(edit["messages"].as_array().unwrap().len(), 2);
+        let full = app.command(stale).await?;
+        assert!(full.get("reuse").is_none());
+        assert_eq!(full["messages"].as_array().unwrap().len(), 3);
+        req["since"] = full["revision"].clone();
+        req["historyDelta"] = json!(false);
+        let old_client = app.command(req).await?;
+        assert!(old_client.get("reuse").is_none());
+        assert_eq!(old_client["messages"], full["messages"]);
         Ok(())
     }
 

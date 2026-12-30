@@ -1,15 +1,27 @@
 # Filiroh
 
-Messagerie privée et partage de fichiers entre amis, individuellement ou par groupes, pour Windows x64. Le programme utilise Rust, Iroh 1.7, une base SQLite locale et une interface française embarquée par Wry et WebView2.
+Messagerie privée et partage de fichiers entre amis, individuellement ou par groupes, pour Windows x64 et Android 64 bits. Les deux applications utilisent le même moteur Rust, Iroh 1.7, une base SQLite locale et une interface française.
 
 - [Ouvrir le mode d’emploi](Mode%20d%27emploi.txt)
+- [Installer Filiroh sur Android et échanger avec un PC](android/README.md)
 - [Compiler et lancer Filiroh sous Windows](#construction-sous-windows)
 - [Créer et vérifier la version portable](#validation-et-livraison)
 - [Consulter les essais de dépôt Windows et les mesures de performance](PERFORMANCES.md)
 
 ## Utilisation
 
-Le programme est distribué sans installeur. Chaque ami extrait son propre exemplaire et utilise son propre profil. WebView2 Runtime est nécessaire. Le runtime C de Visual Studio est lié statiquement. La version 0.6.2 n’est pas signée. Fermez la version précédente avant d’ouvrir la nouvelle. Filiroh reprend le profil, les contacts, l’historique et les envois en attente.
+Téléchargez le ZIP Windows ou l’APK Android depuis les [versions de Filiroh sur GitHub](https://github.com/doniprod/Filiroh/releases/latest).
+
+Sous Windows x64, extrayez le ZIP dans un dossier accessible en écriture. Filiroh fonctionne sans installation avec WebView2 Runtime. Le runtime C de Visual Studio est lié statiquement. La version Windows 0.6.4 n’est pas signée. Fermez la version précédente puis choisissez un seul mode de lancement.
+
+- **Filiroh.exe** retrouve le profil habituel dans `%LOCALAPPDATA%\Filiroh`.
+- **Filiroh-Portable.cmd** utilise un profil distinct dans le sous-dossier `Profil`, y compris les préférences et, par défaut, les fichiers reçus dans `Profil\Reçus`. La protection Windows de la clé privée lie le profil au compte Windows de ce PC. Pour mettre à jour le mode portable, remplacez les fichiers du programme au même emplacement et conservez `Profil`. Partagez uniquement le ZIP d’origine.
+
+Sous Android, installez l’APK sur le téléphone. Pour l’associer à votre PC, ouvrez **Mon identifiant** sur un appareil, puis **Ajouter un ami** sur l’autre. Acceptez la demande sur le premier appareil. Gardez les deux applications ouvertes pendant les transferts. Les contacts et historiques sont propres à chaque appareil.
+
+Les versions Android et Windows 0.6.4 échangent entre elles et avec les versions 0.6.2 et 0.6.3. Deux téléphones peuvent aussi se joindre directement, sans lancer Filiroh sur un PC. L’envoi des dossiers réutilise jusqu’à 1 Mio de petits fichiers déjà vérifiés. Les discussions longues actualisent uniquement la partie de l’historique qui a changé. En arrière-plan, Android suspend les actualisations de l’interface et Windows suit uniquement les non-lus.
+
+Dans le mode réseau local, Android privilégie le Wi-Fi si une autre interface dispose du même préfixe réseau. Les deux versions reportent la prise en compte des interfaces supplémentaires pendant un transfert lorsque les interfaces précédentes restent disponibles. La disparition d’une adresse peut interrompre le transfert. Utilisez **Reprendre** après reconnexion.
 
 La version 0.6.2 accélère la préparation des fichiers et des dossiers et réduit l’attente au démarrage des transferts sur le réseau local et via Internet. Pour profiter de toutes les optimisations, mettez à jour les deux PC. Les échanges de dossiers restent compatibles avec les versions 0.6.0 et 0.6.1. La réception conserve une seule copie des fichiers. Les anciennes offres ZIP restent disponibles comme fichiers ordinaires.
 
@@ -17,12 +29,18 @@ Les [mesures de débit](PERFORMANCES.md) distinguent la connexion directe sur un
 
 Le premier démarrage ne crée aucun compte distant. Le pseudo et le choix du réseau restent modifiables depuis le profil. Le réseau local seul est le choix initial. Les deux personnes doivent activer le mode Internet pour communiquer à distance.
 
+### Mises à jour sur GitHub
+
+Ouvrez **Mon profil → À propos** pour voir la version installée, modifier **Vérifier sur GitHub au démarrage** ou lancer un contrôle manuel. Le réglage est enregistré immédiatement sur cet appareil, séparément pour chaque mode de connexion. Il est actif par défaut en mode **Réseau local et Internet** et inactif en mode **Réseau local uniquement**. Si vous l’autorisez en mode local, seul le contrôle ouvre une connexion à GitHub. Les communications Iroh restent locales.
+
+Le contrôle s’effectue en arrière-plan, une fois au démarrage avec un profil configuré. Sans connexion, vous pouvez continuer à utiliser Filiroh. Une version plus récente pour votre appareil fait apparaître un avis au-dessus du profil. **Voir sur GitHub** ouvre la publication dans le navigateur. Vous choisissez quand télécharger et installer le ZIP ou l’APK. Le contrôle ne transmet ni identifiant Iroh, ni contacts, ni messages, ni fichiers. GitHub reçoit une requête HTTPS publique et voit l’adresse IP de connexion.
+
 ### Fichiers, dossiers et préférences
 
 - Déposez jusqu’à 32 fichiers ou dossiers ensemble sur la zone d’écriture et vérifiez les destinataires. Le trombone ouvre le sélecteur de fichiers. Le bouton dossier à côté permet de choisir des dossiers.
 - Chaque dossier arrive comme un dossier complet, sous-dossiers vides et fichiers masqués inclus. Gardez les originaux intacts pendant le partage. Les liens et jonctions sont refusés. À la réception, prévoyez la place des fichiers et une marge pour l’index, les métadonnées et les blocs alloués par le système de fichiers. Aucun dossier existant n’est fusionné ou remplacé.
 - Dans **Mon profil**, utilisez **Ajouter une photo** ou **Retirer**, puis **Enregistrer**. Les formats JPEG, PNG et WebP sont acceptés jusqu’à 20 Mio et 40 mégapixels. Les amis et les membres admis des discussions reçoivent la miniature lors de la synchronisation avec l’auteur. **À propos** indique la version et les raccourcis.
-- La flèche de téléchargement près du nom de la conversation règle son dossier de réception. **Mon profil** permet de choisir le dossier par défaut. Les téléchargements en cours ou en pause conservent leur destination initiale.
+- Sous Windows, la flèche de téléchargement près du nom de la conversation règle son dossier de réception. **Mon profil** permet de choisir le dossier par défaut. Les téléchargements en cours ou en pause conservent leur destination initiale. Sous Android, choisissez **Enregistrer** ou **Enregistrer le dossier** après réception pour conserver une copie hors de Filiroh.
 - Suivez les débits d’envoi et de réception sur les pièces jointes, dans le filtre **Fichiers** et sous **Envois du groupe**. Une mesure peut être trop courte pour être affichée.
 - Ouvrez **Mon profil → Thème** pour prévisualiser cinq thèmes clairs et cinq sombres. **Appliquer** mémorise la palette sur ce PC pour le profil ouvert.
 
@@ -49,6 +67,7 @@ Les messages restent en attente sur le PC de l’expéditeur tant qu’aucun mem
 ## Architecture
 
 - `src/lib.rs` traite les commandes de l’interface et orchestre le profil et les contacts.
+- `src/android.rs` démarre le même moteur depuis Android via JNI. La clé privée Iroh est protégée par Android Keystore. L’activité charge les ressources locales de `ui/` et utilise le sélecteur système pour importer et exporter les documents.
 - `src/tree/source.rs` indexe les dossiers sans les recopier chez l’expéditeur. Les offres utilisent une empreinte préfixée par `tree1:`. Un flux reprenable contient un index JSON suivi du contenu brut de chaque fichier. L’index est limité à 16 Mio, 100 000 entrées et 64 niveaux. Le moteur valide les chemins et les tailles avant de créer les fichiers.
 - `src/tree/receive.rs` répartit le flux entre des fichiers de travail numérotés. La reprise utilise les tailles réelles des fichiers et l’index validé. `src/tree/stage.rs` relit les fichiers pour contrôler les empreintes BLAKE3 puis les renomme sur le même volume. Après le signal de fin et les vérifications, un dernier renommage publie l’arborescence sous un nom disponible. Une interruption pendant le classement est récupérable.
 - `src/tree/legacy.rs` convertit les réceptions 0.6.0 interrompues à partir de la fin du fichier partiel. `src/archives.rs` contrôle les ouvertures et nettoie les anciens ZIP générés devenus inutiles.
@@ -56,7 +75,7 @@ Les messages restent en attente sur le PC de l’expéditeur tant qu’aucun mem
 - `src/destinations.rs` mémorise les répertoires de réception dans SQLite. Le sélecteur Windows autorise le choix d’un chemin. Une réception interrompue garde ses données partielles dans son répertoire initial.
 - `src/speed.rs` mesure les octets utiles par flux sur une fenêtre glissante de deux secondes. L’interface actualise les transferts visibles toutes les 300 ms et revient à une seconde au repos. Les vérifications d’empreinte et la partie du fichier déjà reçue avant reprise sont exclues du calcul.
 - `ui/themes.js` et `ui/themes.css` gèrent les palettes. Le choix reste dans le stockage WebView2 propre au profil.
-- `src/view.rs` prépare les données pour la fenêtre. La dernière révision tient compte de la vue, des écritures SQLite, des connexions et de la progression des transferts. À vue inchangée, le moteur confirme la révision sans relire les historiques. Lorsque seuls les compteurs évoluent, l’interface reçoit uniquement les positions et débits modifiés. Le début et la fin d’un transfert, les modifications SQLite et les changements de vue déclenchent un état complet.
+- `src/view.rs` prépare les données pour la fenêtre. La dernière révision tient compte de la vue, des écritures SQLite, des connexions et de la progression des transferts. À vue inchangée, le moteur confirme la révision sans relire les historiques. Lorsque seuls les compteurs évoluent, l’interface reçoit uniquement les positions et débits modifiés. Les versions récentes de l’interface demandent aussi la réutilisation des lignes inchangées de la même conversation. Si la révision diffère de celle attendue, le moteur renvoie la totalité de la vue.
 - `src/network.rs` lie les adresses privées des interfaces actives en mode local. Il suit leurs changements et publie des adresses locales via mDNS sous le nom de service `filiroh1`. Le code Wi-Fi manuel complète cette découverte. En mode Internet, le préréglage N0 ajoute la résolution publique et les relais d’Iroh. La découverte mDNS reste disponible.
 - `src/wire.rs` définit le protocole applicatif `filiroh/1` sur QUIC. Chaque requête occupe un flux bidirectionnel. Les trames JSON ont un préfixe de longueur de 4 octets en ordre réseau et une limite de 64 Kio. Le serveur lit l’identité authentifiée par Iroh. Il vérifie la relation entre les contacts avant la livraison ou la récupération de données.
 - `src/db.rs` conserve le profil, les contacts, les accusés, la file d’attente et les messages dans SQLite. La clé privée Iroh est protégée par DPAPI pour le compte Windows. L’historique et les fichiers ne sont pas chiffrés sur disque par Filiroh.
@@ -96,7 +115,11 @@ cargo test --release --locked -- --include-ignored
 python Livrer.py
 ```
 
-Le script `Livrer.py` produit localement l’application `dist/Filiroh-0.6.2/Filiroh.exe`, les archives `dist/Filiroh-Windows-x64.zip` et `dist/Filiroh-sources.zip` et leurs empreintes dans `dist/SHA256.txt`.
+Le script `Livrer.py` produit localement l’application `dist/Filiroh-0.6.4/Filiroh.exe`, son lanceur `Filiroh-Portable.cmd`, les archives `dist/Filiroh-Windows-x64.zip` et `dist/Filiroh-sources.zip` et leurs empreintes dans `dist/SHA256.txt`. Le ZIP Windows inclut uniquement le programme, le lanceur, le guide et les notices.
+
+Le test d’interface `node examples/maj.cjs` utilise Playwright et Chromium avec des réponses simulées. Les tests Rust vérifient le filtrage par plateforme, les numéros de version et le mode local. L’option `--include-ignored` ajoute une requête réelle au dépôt public.
+
+Pour annoncer une version, créez une [publication GitHub](https://github.com/doniprod/Filiroh/releases) stable avec une étiquette au format `vX.Y.Z` ou `X.Y.Z`. Joignez `Filiroh-Windows-x64.zip` pour Windows et un APK de distribution signé `Filiroh-Android-X.Y.Z.apk` pour Android. Gardez la même signature pour les mises à niveau Android d’une même série. Le moteur consulte les 30 publications les plus récentes et retient le numéro le plus élevé avec un paquet complet pour la plateforme. Une mise à jour des sources seules, un brouillon ou une préversion ne déclenche aucun avis.
 
 Les tests de connexion directe nécessitent une interface privée active. `tests/groupes.rs` utilise trois profils temporaires pour contrôler les groupes imbriqués, les doublons, les fichiers reçus, les refus individuels et la persistance du suivi. `tests/discussions.rs` couvre les invitations, la migration depuis une base de test 0.3, les messages et fichiers sans créateur, les redémarrages et la synchronisation différée. La commande avec `--include-ignored` ajoute la découverte multicast, le passage entre les deux modes et un essai à trois profils sur relais public. Ce dernier désactive les transports IP directs et mDNS, arrête le créateur puis vérifie le texte, le fichier et le dossier reçus entre les deux membres. Le script de livraison compare chaque fichier décompressé à l’original, regroupe les notices des dépendances et calcule les empreintes SHA-256.
 
@@ -104,8 +127,8 @@ Les tests sur la même machine ne couvrent pas deux pare-feu physiques, les conf
 
 ## Limites de cette version
 
-- Le créateur d’une discussion ne peut pas transférer son rôle à un autre membre. Un profil par utilisateur Windows par défaut. Pas de client mobile ni de synchronisation entre plusieurs appareils.
-- L’échange de données requiert une liaison entre deux applications ouvertes. Il n’existe pas de boîte aux lettres centrale. Un fichier reste à son emplacement d’origine chez son auteur jusqu’à réception.
+- Le créateur d’une discussion ne peut pas transférer son rôle à un autre membre. Un profil par utilisateur Windows par défaut et un par installation Android. Les profils ne sont pas synchronisés.
+- L’échange de données requiert une liaison entre deux applications ouvertes. Il n’existe pas de boîte aux lettres centrale. Sous Windows, conservez le fichier à son emplacement d’origine jusqu’à réception. Android prépare une copie privée pour servir les envois différés.
 - Les 2 000 derniers éléments de chaque conversation peuvent être affichés. La recherche porte sur les éléments chargés. La suppression d’un contact est locale. Le retrait d’une invitation est signalé à l’autre PC si la connexion est encore active.
 - Les relais publics sont limités et sans garantie de disponibilité. Aucune infrastructure propre à Filiroh n’est hébergée. Aucune modification du pare-feu n’est effectuée par l’application.
 

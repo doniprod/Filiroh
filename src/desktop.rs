@@ -297,6 +297,10 @@ fn run_window(rt: &Runtime, app: &App, profile: &Path) -> Result<()> {
                     reply(&view, seq, copy(&request));
                     return;
                 }
+                if cmd == "open_release" {
+                    reply(&view, seq, open_release(&request));
+                    return;
+                }
                 if let Err(e) = pending.authorize(&request) {
                     reply(&view, seq, Err(e));
                     return;
@@ -455,6 +459,29 @@ fn copy(request: &Value) -> Result<Value> {
     arboard::Clipboard::new()
         .and_then(|mut clipboard| clipboard.set_text(text))
         .context("Presse-papiers indisponible. Réessayez.")?;
+    Ok(Value::Null)
+}
+
+fn open_release(request: &Value) -> Result<Value> {
+    let tag = request["tag"].as_str().context("Version manquante.")?;
+    let url = filiroh::release_url(tag)?;
+    let wide: Vec<u16> = url.encode_utf16().chain([0]).collect();
+    // SAFETY: seul le moteur construit l’adresse HTTPS de la publication.
+    // Le tampon reste valide pendant tout l’appel sur le fil COM de la fenêtre.
+    let handle = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            windows_sys::w!("open"),
+            wide.as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    ensure!(
+        handle as isize > 32,
+        "Impossible d’ouvrir GitHub. Vérifiez votre navigateur par défaut."
+    );
     Ok(Value::Null)
 }
 
