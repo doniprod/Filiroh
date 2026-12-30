@@ -1,3 +1,38 @@
+# Filiroh 0.6.6 · Windows et Android
+
+## Rechercher et lire dans une discussion de 2 000 messages
+
+Quand on affine une recherche, l’interface réutilise le texte et les noms déjà traités pour ignorer les accents. Elle libère cet index à la fermeture de la recherche. À l’arrivée d’un message, elle peut conserver les bulles et les séparateurs de dates qui restent visibles.
+
+| Opération | Bureau 0.6.5 | Bureau 0.6.6 | Mobile 0.6.5 | Mobile 0.6.6 |
+| --- | ---: | ---: | ---: | ---: |
+| Affiner une recherche en privé | 3,2 ms | 0,3 ms | 2,3 ms | 0,2 ms |
+| Affiner une recherche en groupe | 2,5 ms | 0,4 ms | 2,5 ms | 0,4 ms |
+| Ajouter un message en privé | 4,2 ms | 2,1 ms | 2,5 ms | 1,9 ms |
+| Ajouter un message en groupe | 3,5 ms | 3,1 ms | 3,65 ms | 3,2 ms |
+
+Médianes de quatre séries de 15 passages dans Chromium 148 pour le [bureau](mesures/0.6.6/rendu.json) et le [téléphone simulé](mesures/0.6.6/rendu-android.json). La recherche alterne « pr » et « pro » après échauffement avec les mêmes résultats. Le test d’ajout décale la fenêtre d’un message. Ces durées concernent le rendu avec une interface native simulée. Les performances sur téléphone physique restent à mesurer. Pour comparer à la version précédente, lancez `node examples/rendu.cjs chemin/vers/ui-0.6.5` puis ajoutez `--android`.
+
+## Actualiser les membres des discussions
+
+Pour 150 contacts et 36 discussions de 25 membres, modifier le dernier message transmet en médiane **41 337 octets** à l’interface contre 154 269 auparavant, soit **73 % de moins**. Le moteur réutilise les listes de membres inchangées si la révision correspond. Un changement de nom, de statut ou de connexion actualise la liste concernée. L’interface redemande une vue complète si une liste manque.
+
+Le [test d’historique](mesures/0.6.6/historique.csv) compare chaque historique reconstruit avec une lecture intégrale. Le banc de la 0.6.6 compare aussi les membres de toutes les discussions. La lecture SQLite et la production du JSON prennent 6,42 ms contre 6,10 ms sur ce PC. Le gain concerne le volume à transmettre et à décoder localement. Le protocole réseau reste inchangé. Chaque version exécute quatre séries de 24 modifications avec `cargo run --release --example mesurer -- --historique`.
+
+## Servir un dossier de petits fichiers
+
+| Dossier | 0.6.5 | 0.6.6 | Variation de durée |
+| --- | ---: | ---: | ---: |
+| 512 × 1 Kio | 17,23 ms | 17,01 ms | −1,3 % |
+| 1 024 × 1 Kio | 33,79 ms | 35,41 ms | +4,8 % |
+| 128 × 16 Kio | 6,44 ms | 6,90 ms | +7,1 % |
+| 1 024 × 4 Kio | 71,68 ms | 37,06 ms | −48,3 % |
+| 2 048 × 1 Kio | 122,01 ms | 69,35 ms | −43,2 % |
+
+Le moteur commun aux deux applications conserve dans un même tampon les contenus déjà lus et vérifiés de 16 Kio ou moins. Le plafond passe de 1 à 4 Mio de données et de 1 024 à 4 096 entrées par envoi de dossier. Cela évite de rouvrir de nombreux fichiers sur les deux plus grands lots. Les lots plus petits ne montrent pas de gain régulier. Le tampon grandit à la demande et ne crée aucun fichier temporaire.
+
+Les [32 relevés par cas et par version](mesures/0.6.6/dossiers.csv) donnent le temps médian de service sur ce PC Windows, de la requête à la dernière écriture en mémoire. Les deux moteurs utilisent le même `examples/fichiers.rs` de la 0.6.6 avec `cargo run --release --example fichiers -- --dossiers`. L’ordre des versions alterne sur quatre séries de huit essais après échauffement. Chaque essai vérifie l’empreinte du manifeste et les octets transmis. La préparation initiale de l’offre, le réseau et la réception sont exclus du chronométrage.
+
 # Filiroh 0.6.3 · Windows et Android
 
 ## Dossiers de petits fichiers

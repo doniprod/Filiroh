@@ -1,4 +1,4 @@
-﻿FILIROH   |   Mode d’emploi   |   Version 0.6.5 pour Windows 64 bits
+﻿FILIROH   |   Mode d’emploi   |   Version 0.6.6 pour Windows 64 bits
 =================================================================
 
 Avec un téléphone Android, installez aussi Filiroh sur le téléphone. Chacun
@@ -43,7 +43,7 @@ Vérifier les mises à jour
     envoyez vos brouillons puis choisissez « Installer… » et « Installer et
     redémarrer ». Filiroh retrouve votre profil, y compris en mode portable.
     Le dossier du programme doit rester accessible en écriture.
-  • Depuis la 0.6.4, installez la 0.6.5 une première fois avec le ZIP.
+  • Depuis la 0.6.4, installez la 0.6.6 une première fois avec le ZIP.
     En mode portable, remplacez les fichiers du programme au même endroit,
     conservez « Profil » et relancez Filiroh-Portable.cmd.
 
@@ -122,7 +122,7 @@ Envoyer des fichiers et des dossiers
   écrivez. Un cadre apparaît. Relâchez, vérifiez les noms et les destinataires
   puis confirmez. Votre brouillon de message reste disponible.
 • Si le pointeur affiche un sens interdit, fermez la version précédente,
-  ouvrez la 0.6.5 normalement puis refaites le geste depuis l’Explorateur
+  ouvrez la 0.6.6 normalement puis refaites le geste depuis l’Explorateur
   Windows dans une conversation ouverte. Le dépôt ne lance aucun envoi avant
   votre confirmation.
 • Vous pouvez aussi cliquer sur le dossier à côté du trombone pour choisir
@@ -170,7 +170,7 @@ Suivre la réception ou l’envoi
   pas un fichier inoffensif. Un fichier ZIP reçu reste fermé. Pour en
   extraire le contenu, utilisez « Extraire tout » dans l’Explorateur.
 • Pour profiter de toutes les améliorations de vitesse, installez la version
-  0.6.5 sur les deux PC. Aucun réglage supplémentaire n’est nécessaire.
+  0.6.6 sur les deux PC. Aucun réglage supplémentaire n’est nécessaire.
   Le débit peut varier selon le Wi-Fi et la connexion de chacun. Sur Internet,
   un relais peut limiter le débit même quand les deux PC sont rapides.
 • Pendant le transfert, le débit en Ko/s ou Mo/s apparaît sous le nom du
@@ -235,7 +235,7 @@ utilisez les listes de diffusion décrites à la section 4.
 
 Pour créer une discussion
 
-  1. Chaque participant ouvre Filiroh, de préférence en version 0.6.5. Seul
+  1. Chaque participant ouvre Filiroh, de préférence en version 0.6.6. Seul
      le créateur doit déjà être ami avec toutes les personnes qu’il invite.
   2. À gauche, sous « Discussions de groupe », cliquez sur « Créer une
      discussion » ou sur le +. Donnez-lui un nom, par exemple « Week-end au
@@ -269,7 +269,7 @@ Pour participer
 Discuter sans le créateur
 
   • Vous aviez déjà une discussion en version 0.3 ? Chacun lance la version
-    0.6.5 dans son nouveau dossier après avoir fermé l’ancienne. Gardez votre
+    0.6.6 dans son nouveau dossier après avoir fermé l’ancienne. Gardez votre
     profil. Chaque membre doit retrouver le créateur en ligne une première fois
     pour recevoir la liste actualisée. Inutile de recréer la discussion.
   • Pour un nouveau groupe, le créateur reste connecté le temps de valider

@@ -44,9 +44,10 @@ async fn main() -> Result<()> {
         // messages reconstitués à une lecture intégrale après chaque changement.
         println!("mode,essai,microsecondes,octets");
         let mut req = json!({"cmd":"state","room":format!("{:032x}",1),
-            "limit":2000,"progressOnly":true,"historyDelta":true,"since":""});
+            "limit":2000,"progressOnly":true,"historyDelta":true,"rosterDelta":true,"since":""});
         let mut baseline = req.clone();
         baseline.as_object_mut().unwrap().remove("since");
+        let mut members = std::collections::HashMap::<String, Value>::new();
         let mut rows: Vec<Value> = Vec::new();
         for i in 0..=24 {
             conn.execute(
@@ -56,7 +57,7 @@ async fn main() -> Result<()> {
             let start = Instant::now();
             let (response, _) = app.state_json(&req)?;
             let elapsed = start.elapsed().as_micros();
-            let result: Value = serde_json::from_str(&response)?;
+            let mut result: Value = serde_json::from_str(&response)?;
             let mode = if let Some(reuse) = result.get("reuse") {
                 let from = reuse["from"].as_u64().unwrap() as usize;
                 let count = reuse["count"].as_u64().unwrap() as usize;
@@ -69,6 +70,15 @@ async fn main() -> Result<()> {
             rows.extend(result["messages"].as_array().unwrap().iter().cloned());
             req["since"] = result["revision"].clone();
             let check: Value = serde_json::from_str(&app.state_json(&baseline)?.0)?;
+            for room in result["rooms"].as_array_mut().unwrap() {
+                let id = room["id"].as_str().unwrap().to_owned();
+                if let Some(list) = room.get("members") {
+                    members.insert(id, list.clone());
+                } else {
+                    room["members"] = members[&id].clone();
+                }
+            }
+            ensure!(result["rooms"] == check["rooms"]);
             ensure!(rows.len() == 2000 && &rows == check["messages"].as_array().unwrap());
             if i > 0 {
                 println!("{mode},{i},{elapsed},{}", response.len());

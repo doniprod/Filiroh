@@ -93,7 +93,13 @@ async fn measure(dir: &Path, content: &[u8], hash: &str, task: usize) -> Result<
 // vérifiés après chaque service, hors du chronomètre.
 async fn small_files() -> Result<()> {
     println!("fichiers,octets,essai,service_us");
-    for (count, size) in [(512usize, 1024usize), (1024, 1024), (128, 16384)] {
+    for (count, size) in [
+        (512usize, 1024usize),
+        (1024, 1024),
+        (128, 16384),
+        (1024, 4096),
+        (2048, 1024),
+    ] {
         let home = tempfile::tempdir()?;
         let root = home.path().join("Source");
         fs::create_dir(&root)?;

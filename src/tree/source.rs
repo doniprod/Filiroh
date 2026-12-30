@@ -13,6 +13,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     fs::{self, File},
     io::{Read, Seek, SeekFrom},
+    ops::Range,
     path::{Path, PathBuf},
     sync::{
         Mutex,
@@ -30,19 +31,25 @@ use tokio::{
 const BLOCK: usize = files::BLOCK;
 const MAX_OPEN: usize = if cfg!(target_os = "android") { 32 } else { 256 };
 const MAX_CACHED_FILE: usize = 16 * 1024;
-const MAX_CACHED_BYTES: usize = 1024 * 1024;
-const MAX_CACHED_ITEMS: usize = 1024;
+const MAX_CACHED_BYTES: usize = 4 * 1024 * 1024;
+const MAX_CACHED_ITEMS: usize = 4096;
 const _: () = assert!(MAX_CACHED_FILE <= BLOCK);
 
 // Réservé à la vérification d'un seul envoi, jamais à la préparation de
 // l'offre. L'empreinte désigne les octets déjà lus, pas un chemin à rouvrir.
 #[derive(Default)]
 struct Verified {
-    contents: HashMap<String, Box<[u8]>>,
-    bytes: usize,
+    contents: HashMap<String, Range<usize>>,
+    bytes: Vec<u8>,
 }
 
 impl Verified {
+    fn get(&self, hash: &str) -> Option<&[u8]> {
+        self.contents
+            .get(hash)
+            .map(|range| &self.bytes[range.clone()])
+    }
+
     fn remember(&mut self, hash: &str, size: u64, scratch: &[u8], remaining: u64) -> bool {
         if size == 0 || size > MAX_CACHED_FILE as u64 {
             return false;
@@ -50,18 +57,23 @@ impl Verified {
         if self.contents.contains_key(hash) {
             return true;
         }
-        let next = self.bytes + size as usize;
-        if self.contents.len() >= MAX_CACHED_ITEMS
-            || next > MAX_CACHED_BYTES
-            || next as u64 > remaining
-        {
+        let start = self.bytes.len();
+        let next = start + size as usize;
+        let limit = remaining.min(MAX_CACHED_BYTES as u64) as usize;
+        if self.contents.len() >= MAX_CACHED_ITEMS || next > limit {
             return false;
         }
+        // Un seul tampon pour tous les petits fichiers. Grandir par paliers
+        // sans réserver tout le budget pour une petite offre ou une reprise.
+        if next > self.bytes.capacity() {
+            let capacity = next.next_power_of_two().min(limit);
+            if self.bytes.try_reserve_exact(capacity - start).is_err() {
+                return false;
+            }
+        }
         // digest laisse intégralement dans scratch un fichier de cette taille.
-        // Ne pas conserver la capacité du tampon ni les octets du fichier précédent.
-        self.contents
-            .insert(hash.to_owned(), scratch[..size as usize].into());
-        self.bytes = next;
+        self.bytes.extend_from_slice(&scratch[..size as usize]);
+        self.contents.insert(hash.to_owned(), start..next);
         true
     }
 }
@@ -347,7 +359,7 @@ impl Scan {
                 held.remove(&entry.path);
                 continue;
             }
-            if let Some(bytes) = self.verified.contents.get(&entry.hash) {
+            if let Some(bytes) = self.verified.get(&entry.hash) {
                 ensure!(
                     bytes.len() as u64 == size,
                     "Taille des octets vérifiés incorrecte."
@@ -592,16 +604,48 @@ mod tests {
             assert!(cache.remember(&i.to_string(), data.len() as u64, &data, u64::MAX));
         }
         assert!(cache.remember("0", data.len() as u64, &data, u64::MAX));
-        assert_eq!(cache.bytes, MAX_CACHED_BYTES);
+        assert_eq!(cache.bytes.len(), MAX_CACHED_BYTES);
         assert!(!cache.remember("overflow", 1, &data, u64::MAX));
 
         let mut cache = Verified::default();
         for i in 0..MAX_CACHED_ITEMS {
             assert!(cache.remember(&i.to_string(), 1, &data, u64::MAX));
         }
-        assert_eq!(cache.bytes, MAX_CACHED_ITEMS);
-        assert_eq!(cache.contents["0"].as_ref(), &[42]);
+        assert_eq!(cache.bytes.len(), MAX_CACHED_ITEMS);
+        assert_eq!(cache.get("0").unwrap(), &[42]);
         assert!(!cache.remember("overflow", 1, &data, u64::MAX));
+    }
+
+    #[test]
+    fn resumed_stream_reads_thousands_of_verified_files_in_manifest_order() -> Result<()> {
+        let root = tempdir()?;
+        let mut scan = Scan::new();
+        let mut expected = Vec::new();
+        let skip = 37;
+        // Le dernier fichier est un doublon du premier. Les lecteurs ont
+        // vérifié les fichiers dans l'ordre inverse de celui du manifeste.
+        let remaining = 2049 * 1024 - skip;
+        for i in (0..=2048u32).rev() {
+            let data = (i % 2048).to_le_bytes().repeat(256);
+            let entry = file(&format!("{i:04}"), &data);
+            assert!(scan.verified.remember(&entry.hash, 1024, &data, remaining));
+            scan.entries.push(entry);
+        }
+        assert_eq!(scan.verified.contents.len(), 2048);
+        assert_eq!(scan.verified.bytes.len(), 2048 * 1024);
+        scan.entries.reverse();
+        for i in 0..=2048u32 {
+            expected.extend((i % 2048).to_le_bytes().repeat(256));
+        }
+        // Le dossier est vide. Toute tentative de réouverture échouerait.
+        let (output, mut rx) = mpsc::channel(expected.len().div_ceil(BLOCK) + 1);
+        scan.stream(root.path(), skip, &output)?;
+        let mut received = Vec::new();
+        while let Ok(block) = rx.try_recv() {
+            received.extend(block);
+        }
+        assert!(received == expected[skip as usize..]);
+        Ok(())
     }
 
     #[test]
@@ -630,7 +674,7 @@ mod tests {
         scan.entries.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         assert_eq!(manifest(&scan.entries)?.2, hash);
         assert_eq!(scan.verified.contents.len(), 2);
-        assert_eq!(scan.verified.bytes, 11);
+        assert_eq!(scan.verified.bytes.len(), 11);
         assert!(scan.held.is_empty());
 
         // Après la validation, remplacer une source, en modifier une autre

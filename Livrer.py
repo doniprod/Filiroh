@@ -66,6 +66,8 @@ def archive(name, base, paths):
 def source_files():
     sources = [ROOT / f for f in [".cargo/config.toml", ".gitignore", "Cargo.toml",
                "Cargo.lock", "build.rs", "Livrer.py", "SignerMisesAJour.cjs", "Filiroh-Portable.cmd", "README.md", "PERFORMANCES.md", "Mode d'emploi.txt",
+               "mesures/0.6.6/dossiers.csv", "mesures/0.6.6/historique.csv",
+               "mesures/0.6.6/rendu.json", "mesures/0.6.6/rendu-android.json",
                "mesures/0.6.3/dossiers.csv", "mesures/0.6.3/historique.csv",
                "mesures/0.6.3/rendu.json", "mesures/0.6.3/rendu-android.json",
                "mesures/0.6.2/direct-iroh.csv", "mesures/0.6.2/relais-iroh.csv",

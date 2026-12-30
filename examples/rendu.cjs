@@ -6,6 +6,50 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
+// Hors chronométrage. Une fenêtre plus courte permet de franchir deux
+// séparateurs de dates tout en lisant un message au milieu du fil.
+function checkTimeline() {
+  const log = document.getElementById('log');
+  const index = state.messages.findIndex(m => m.file);
+  const noon = new Date(2025, 0, 15, 12).getTime(), oneDay = 86400000;
+  state.messages = state.messages.slice(index - 20, index + 20).map((m, i) =>
+    ({ ...m, ts: i ? noon : noon - oneDay }));
+  timeline(true);
+  log.scrollTop = Math.floor(log.scrollHeight / 2);
+  updateLatest();
+  const article = log.querySelector('.with-file'), top = article.getBoundingClientRect().top;
+  const separator = log.querySelectorAll('.day')[1];
+  const incoming = { ...state.messages.at(-1), id: 'a'.repeat(32), mine: false, ts: noon + oneDay };
+  state.messages = state.messages.slice(1).concat(incoming);
+  timeline();
+  if (pinned || Math.abs(article.getBoundingClientRect().top - top) > 1 ||
+      log.querySelector('.day') !== separator || log.querySelectorAll('.day').length !== 2 ||
+      !log.lastElementChild.previousElementSibling.matches('.day'))
+    throw Error('Déplacement de la lecture ou mauvais séparateur de date');
+  state.messages.push({ ...incoming, id: 'c'.repeat(32) });
+  timeline();
+  if (log.querySelectorAll('article').length !== 41 || log.querySelectorAll('.day').length !== 2)
+    throw Error('Ajout sans décalage incorrect');
+
+  query = 'prevu';
+  timeline(true);
+  if (log.querySelectorAll('article').length !== 40 || log.querySelector('.with-file'))
+    throw Error('Recherche sans accents incorrecte');
+  query = 'projet';
+  timeline(true);
+  if (log.querySelectorAll('article').length !== 1 || !log.querySelector('.with-file'))
+    throw Error('Recherche de fichier incorrecte');
+  if (state.room) {
+    query = 'chloe';
+    timeline(true);
+    const authors = log.querySelectorAll('.author bdi');
+    if (!authors.length || [...authors].some(a => a.textContent !== 'Chloé'))
+      throw Error('Recherche par auteur incorrecte');
+  }
+  query = '';
+  timeline(true);
+}
+
 // Hors chronométrage. La fenêtre contient déjà 2 000 messages, dont un fichier.
 async function checkUpdates(mobile) {
   const original = window.ipc, requests = [], replies = [];
@@ -22,8 +66,12 @@ async function checkUpdates(mobile) {
     const previous = log.querySelectorAll('article');
     const added = { ...state.messages.at(-1), id: 'f'.repeat(32), mine: false, text: 'Nouveau' };
     const delta = { ...state, messages: [added], reuse: { from: 1, count: 1999 }, revision: '2' };
+    const members = state.rooms[0].members;
+    delta.rooms = state.rooms.map(({members, ...room}) => room);
     replies.push(delta);
     await refresh(true);
+    if (!requests.at(-1).rosterDelta || state.rooms[0].members !== members)
+      throw Error('Membres de la discussion perdus');
     if (!requests.at(-1).historyDelta || requests.at(-1).since !== '1' ||
         state.messages.length !== 2000 || log.querySelector('article') !== previous[1] ||
         log.lastElementChild.dataset.id !== added.id)
@@ -39,6 +87,13 @@ async function checkUpdates(mobile) {
     await refresh(true);
     if (requests.at(-2).since !== '3' || requests.at(-1).since !== '' || state.revision !== '4')
       throw Error('État complet manquant après un index incorrect');
+
+    replies.push({ ...state, rooms: [{ id: 'inconnu' }] },
+      { ...state, reuse: undefined, revision: '4' });
+    await refresh(true);
+    if (requests.at(-2).since !== '4' || requests.at(-1).since !== '' ||
+        state.rooms[0].members !== members)
+      throw Error('Liste absente sans rechargement complet');
 
     const before = requests.length;
     Object.defineProperty(document, 'hidden', { value: true, configurable: true });
@@ -202,7 +257,7 @@ async function checkUpdates(mobile) {
             }
             const cold = draw();
             await new Promise((resolve) => requestAnimationFrame(resolve));
-            const measures = { idle: [], progress: [], append: [] },
+            const measures = { idle: [], progress: [], append: [], search: [] },
               retained = [];
             let next = 2000;
             const first = log.querySelector('article[data-id="' + message(1010).id + '"]');
@@ -227,6 +282,18 @@ async function checkUpdates(mobile) {
               if (log.lastElementChild.dataset.id !== current.messages.at(-1).id)
                 throw Error('wrong order');
             }
+            // Affiner une recherche sans changer les résultats (programme / projet)
+            // isole le coût du filtre de celui de l'insertion des bulles.
+            for (let n = -2; n < runs; ++n) {
+              query = n % 2 ? 'pro' : 'pr';
+              const start = performance.now();
+              timeline(true);
+              const elapsed = performance.now() - start;
+              if (n >= 0) measures.search.push(elapsed);
+              if (log.querySelectorAll('article').length !== 2000) throw Error('missing search result');
+            }
+            query = '';
+            timeline(true);
             const summary = Object.fromEntries(
               Object.entries(measures).map(([k, arr]) => {
                 const list = [...arr].sort((a, b) => a - b);
@@ -254,6 +321,7 @@ async function checkUpdates(mobile) {
         if (version === 'after') {
           assert(results.retained && results.keptProgress);
           await page.evaluate(checkUpdates, android);
+          await page.evaluate(checkTimeline);
         }
         console.log(
           version,

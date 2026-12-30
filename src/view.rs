@@ -231,6 +231,7 @@ struct Stamp {
     links: Links,
     progress_only: bool,
     history_delta: bool,
+    roster_delta: bool,
 }
 
 impl Stamp {
@@ -282,6 +283,7 @@ pub(super) struct ViewCache {
     transfers: Transfers,
     watches: Watches,
     history: History,
+    rosters: HashMap<String, u64>,
 }
 #[derive(Serialize)]
 struct Profile {
@@ -295,7 +297,7 @@ struct Profile {
     downloads: PathBuf,
     downloads_custom: bool,
 }
-#[derive(Serialize)]
+#[derive(Serialize, Hash)]
 struct Participant {
     id: String,
     name: String,
@@ -311,7 +313,8 @@ struct RoomView {
     name: String,
     kind: String,
     mesh: bool,
-    members: Vec<Participant>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    members: Option<Vec<Participant>>,
     ts: i64,
     preview: String,
     unread: i64,
@@ -404,7 +407,7 @@ impl Db {
                 owner,
                 kind,
                 mesh,
-                members,
+                members: Some(members),
                 unread,
                 name: row.get(2)?,
                 ts: row.get(4)?,
@@ -509,6 +512,7 @@ impl App {
             links,
             progress_only: request["progressOnly"] == true,
             history_delta: request["historyDelta"] == true,
+            roster_delta: request["rosterDelta"] == true,
             changes: db.0.total_changes(),
             external: db
                 .0
@@ -556,7 +560,7 @@ impl App {
         let mut watches = Watches::default();
         let broadcasts = self.broadcasts(&db, group, &transfers, &mut watches)?;
         let id = self.id();
-        let rooms = db.room_list(&id, &stamp.links)?;
+        let mut rooms = db.room_list(&id, &stamp.links)?;
         let photos = self.visible_photos(&db, &id)?;
         let mut messages =
             if !room.is_empty() && rooms.iter().any(|r| r.id == room && r.kind != "invited") {
@@ -590,8 +594,24 @@ impl App {
         let mut reuse = None;
         let revision = since.map(|since| {
             let mut cache = self.0.view_cache.lock();
+            let current = since.parse::<u64>().ok() == Some(cache.version);
+            // Les salons peuvent changer d’ordre. Identifier chaque liste par son
+            // salon et inclure les routes dans son empreinte, même hors discussion.
+            if stamp.roster_delta {
+                let mut next = HashMap::with_capacity(rooms.len());
+                for room in &mut rooms {
+                    let hash = cache.history.seed.hash_one(&room.members);
+                    if current && cache.rosters.get(&room.id) == Some(&hash) {
+                        room.members = None;
+                    }
+                    next.insert(room.id.clone(), hash);
+                }
+                cache.rosters = next;
+            } else {
+                cache.rosters.clear();
+            }
             if stamp.history_delta {
-                let compatible = since.parse::<u64>().ok() == Some(cache.version)
+                let compatible = current
                     && cache
                         .last
                         .as_ref()
@@ -691,6 +711,43 @@ mod tests {
             poll(&app, &mut req, Some(0))?;
             poll(&app, &mut req, None)?;
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn roster_delta_tracks_room_identity_changes_and_revision() -> Result<()> {
+        let (_dir, app) = fixture().await?;
+        app.0.db.lock().0.execute_batch(
+            "INSERT INTO rooms VALUES ('a','moi','Amis','owner','epoch',1),
+                                      ('b','moi','Travail','owner','epoch',2);
+             INSERT INTO room_members VALUES ('a','alice','Alice','joined','epoch',0),
+                                             ('b','moi','Moi','owner','',0);",
+        )?;
+        let mut req = json!({"cmd":"state","since":"","rosterDelta":true});
+        let first = poll(&app, &mut req, Some(0))?;
+        assert_eq!(first["rooms"][1]["members"][0]["id"], "alice");
+        let mut stale = req.clone();
+        app.0.db.lock().0.execute_batch(
+            "UPDATE rooms SET ts=3 WHERE id='a';
+             UPDATE room_members SET name='Alicia' WHERE room='a';",
+        )?;
+        let changed = poll(&app, &mut req, Some(0))?;
+        assert_eq!(changed["rooms"][0]["members"][0]["name"], "Alicia");
+        assert!(changed["rooms"][1].get("members").is_none());
+        app.0
+            .db
+            .lock()
+            .0
+            .execute("DELETE FROM room_members WHERE room='a'", [])?;
+        let empty = poll(&app, &mut req, Some(0))?;
+        assert_eq!(empty["rooms"][0]["members"], json!([]));
+        assert!(empty["rooms"][1].get("members").is_none());
+        let reload = poll(&app, &mut stale, Some(0))?;
+        assert_eq!(reload["rooms"][1]["members"], first["rooms"][0]["members"]);
+        stale["rosterDelta"] = json!(false);
+        let full = poll(&app, &mut stale, Some(0))?;
+        assert_eq!(full["rooms"], reload["rooms"]);
+        app.shutdown().await;
         Ok(())
     }
 

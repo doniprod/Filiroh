@@ -1101,14 +1101,30 @@ function visibleAnchor(log, articles, rows) {
   }
 }
 
+// Les instantanés suivants peuvent reprendre les mêmes messages. N'indexer
+// que ceux consultés pendant une recherche, sans prolonger leur durée de vie.
+function matchesQuery(message, room, index) {
+  const text = message.file?.name || message.text;
+  let entry = index.get(message);
+  if (!entry || entry.text !== text || entry.name !== message.name) {
+    entry = {text, name:message.name, content:normalize(text)};
+    index.set(message,entry);
+  }
+  if (entry.content.includes(query)) return true;
+  if (!room) return false;
+  entry.author ??= normalize(message.name);
+  return entry.author.includes(query);
+}
+
 function timeline(forceEnd = false) {
   const log = $('#log');
   if (!log || state.peer !== peer || (state.room || '') !== roomId) return;
   const room = currentRoom();
   const {messages, more} = state;
+  if (!query) log.searchIndex = null;
+  else log.searchIndex ??= new WeakMap();
   const displayed = !filesOnly && !query ? messages : messages.filter(m =>
-    (!filesOnly || m.file) && (!query || normalize(m.file?.name || m.text).includes(query) ||
-      room && normalize(m.name).includes(query)));
+    (!filesOnly || m.file) && (!query || matchesQuery(m,room,log.searchIndex)));
   const last = displayed.at(-1);
   const keepEnd = forceEnd || pinned || !log.children.length || (last?.mine && last.id !== lastMessage);
   lastMessage = last?.id;
@@ -1124,22 +1140,46 @@ function timeline(forceEnd = false) {
     names.set(name, names.has(name) ? null : member.id);
   }
   const ambiguous = (name, author) => names.has(name) && names.get(name) !== author;
-  // Une modification d'un contact, une jauge ou un changement de route ne
-  // justifie pas de reconstruire les index et les séparateurs de l'historique.
-  if (displayed.length && displayed.length === prev.articles.length &&
-      prev.today === today && prev.more === more && prev.limit === limit &&
-      prev.articles.every((row,i) => row.message.id === displayed[i].id &&
-        sameBubble(row.message,displayed[i]) && row.duplicate === ambiguous(row.name,displayed[i].author))) {
-    for (let i = 0; i < displayed.length; i++) {
-      if (displayed[i].file) trackProgress(prev.articles[i],displayed[i],progress);
+  // Réutiliser l'index pour une simple progression ou un nouveau message,
+  // même si le plus ancien message sort de la fenêtre chargée.
+  const shift = displayed.length === prev.articles.length && displayed.length > 1 &&
+    displayed[0].id === prev.articles[1].message.id ? 1 : 0;
+  const count = prev.articles.length - shift;
+  const append = displayed.length === count + 1 && !prev.rows.has(last.id);
+  const reuse = count > 0 && (append || displayed.length === count) &&
+    prev.today === today && prev.more === more && prev.limit === limit &&
+    prev.articles.every((row,i) => {
+      if (i < shift) return true;
+      const m = displayed[i - shift];
+      return row.message.id === m.id && sameBubble(row.message,m) && row.duplicate === ambiguous(row.name,m.author);
+    });
+  if (reuse) {
+    for (let i = 0; i < count; i++) {
+      if (displayed[i].file) trackProgress(prev.articles[i + shift],displayed[i],progress);
     }
-    if (progress.length) {
-      const anchor = !keepEnd && visibleAnchor(log,prev.articles,prev.rows);
-      finishTimeline(log,room,progress,keepEnd,anchor);
-    } else if (forceEnd) scrollEnd();
-    return;
+    if (!append) {
+      if (progress.length) {
+        const anchor = !keepEnd && visibleAnchor(log,prev.articles,prev.rows);
+        finishTimeline(log,room,progress,keepEnd,anchor);
+      } else if (forceEnd) scrollEnd();
+      return;
+    }
   }
-  const rows = new Map(), articles = [], markup = [], fresh = [];
+  const rows = reuse ? prev.rows : new Map(), articles = reuse ? prev.articles : [];
+  let anchor;
+  if (reuse) {
+    if (shift) rows.delete(articles[0].message.id);
+    if (!keepEnd) anchor = visibleAnchor(log,articles,rows);
+    if (shift) {
+      const first = articles.shift(), next = articles[0];
+      const key = '#day-' + first.message.id, separator = rows.get(key);
+      rows.delete(key);
+      if (first.date === next.date) rows.set('#day-' + next.message.id,separator);
+      else separator.node.remove();
+      first.node.remove();
+    }
+  }
+  const markup = [], fresh = [];
   let reordered = false;
   function create(html, row) {
     markup.push(html);
@@ -1152,7 +1192,7 @@ function timeline(forceEnd = false) {
   }
   const older = more ? limit >= 2000 ? '<small>Seuls les 2 000 derniers messages sont affichés.</small>'
     : '<button data-action="more" class="plain">Charger les messages précédents</button>' : '';
-  label('#older', `<div class="older">${older}</div>`);
+  if (!reuse) label('#older', `<div class="older">${older}</div>`);
   if (!displayed.length) {
     label('#empty', filesOnly || query ? '<div class="empty-chat">Aucun résultat dans les messages chargés.</div>'
       : archived(room) ? '<div class="empty-chat">Aucun message dans cet historique.</div>'
@@ -1160,8 +1200,9 @@ function timeline(forceEnd = false) {
           <span>${room ? 'Les messages et les fichiers seront visibles par tous les membres.' : 'Écrivez un message ou joignez un fichier.'}</span></div>`);
   }
 
-  let previousDate = '';
-  for (const m of displayed) {
+  let previousDate = reuse ? articles.at(-1).date : '';
+  for (let i = reuse ? count : 0; i < displayed.length; i++) {
+    const m = displayed[i];
     const old = prev.rows.get(m.id);
     const date = old?.message.ts === m.ts ? old.date : day(m.ts);
     if (date !== previousDate) {
@@ -1186,7 +1227,7 @@ function timeline(forceEnd = false) {
     if (forceEnd) scrollEnd();
     return;
   }
-  const anchor = !keepEnd && visibleAnchor(log,prev.articles,rows);
+  if (!reuse && !keepEnd) anchor = visibleAnchor(log,prev.articles,rows);
   if (structure) {
     if (fresh.length) {
       const template = document.createElement('template');
@@ -1196,7 +1237,7 @@ function timeline(forceEnd = false) {
         row.node = node;
         node = node.nextElementSibling;
       }
-      if (!prev.rows.size) {
+      if (reuse || !prev.rows.size) {
         log.append(template.content);
         return finishTimeline(log,room,progress,keepEnd,anchor);
       }
@@ -1788,6 +1829,18 @@ function applyTransfers(changes) {
   if (relayChanged) scheduleRefresh();
   return true;
 }
+// Les discussions peuvent être réordonnées à chaque message reçu.
+function restoreMembers(result, since) {
+  let previous;
+  for (const room of result.rooms || []) {
+    if (Array.isArray(room.members)) continue;
+    if (!since || since !== state?.revision || !Array.isArray(state.rooms)) return false;
+    previous ??= new Map(state.rooms.map(r => [r.id, r.members]));
+    room.members = previous.get(room.id);
+    if (!Array.isArray(room.members)) return false;
+  }
+  return true;
+}
 // Le moteur peut omettre un préfixe intact de la nouvelle fenêtre. Un ajout
 // au bout d'un fil plein en décale le début dans l'ancien tableau (from > 0).
 function restoreHistory(result, view, since) {
@@ -1828,7 +1881,7 @@ async function refresh(poll = false, allowRevision = poll) {
     const since = allowRevision && sameView(lastView) && lastView.day === today ? state?.revision || '' : '';
     poll = allowRevision = false;
     try {
-      const result = await call('state', {...view, since, progressOnly:true, historyDelta:true});
+      const result = await call('state', {...view, since, progressOnly:true, historyDelta:true, rosterDelta:true});
       if (!sameView(view)) continue;
       if (result.unchanged || result.transfers != null) {
         if (result.transfers != null) {
@@ -1848,7 +1901,7 @@ async function refresh(poll = false, allowRevision = poll) {
           if ($('#log')) markRead();
         }
       } else {
-        if (!restoreHistory(result,view,since)) {
+        if (!restoreMembers(result,since) || !restoreHistory(result,view,since)) {
           if (!since) throw new Error('Historique incomplet.');
           lastView = null;
           pending = true;
