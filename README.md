@@ -12,14 +12,14 @@ Messagerie privée et partage de fichiers entre amis, individuellement ou par gr
 
 Téléchargez le ZIP Windows ou l’APK Android depuis les [versions de Filiroh sur GitHub](https://github.com/doniprod/Filiroh/releases/latest).
 
-Sous Windows x64, extrayez le ZIP dans un dossier accessible en écriture. Filiroh fonctionne sans installation avec WebView2 Runtime. Le runtime C de Visual Studio est lié statiquement. La version Windows 0.6.4 n’est pas signée. Fermez la version précédente puis choisissez un seul mode de lancement.
+Sous Windows x64, extrayez le ZIP dans un dossier accessible en écriture. Filiroh fonctionne sans installation avec WebView2 Runtime. Le runtime C de Visual Studio est lié statiquement. La version Windows 0.6.5 n’est pas signée. Fermez la version précédente puis choisissez un seul mode de lancement.
 
 - **Filiroh.exe** retrouve le profil habituel dans `%LOCALAPPDATA%\Filiroh`.
 - **Filiroh-Portable.cmd** utilise un profil distinct dans le sous-dossier `Profil`, y compris les préférences et, par défaut, les fichiers reçus dans `Profil\Reçus`. La protection Windows de la clé privée lie le profil au compte Windows de ce PC. Pour mettre à jour le mode portable, remplacez les fichiers du programme au même emplacement et conservez `Profil`. Partagez uniquement le ZIP d’origine.
 
 Sous Android, installez l’APK sur le téléphone. Pour l’associer à votre PC, ouvrez **Mon identifiant** sur un appareil, puis **Ajouter un ami** sur l’autre. Acceptez la demande sur le premier appareil. Gardez les deux applications ouvertes pendant les transferts. Les contacts et historiques sont propres à chaque appareil.
 
-Les versions Android et Windows 0.6.4 échangent entre elles et avec les versions 0.6.2 et 0.6.3. Deux téléphones peuvent aussi se joindre directement, sans lancer Filiroh sur un PC. L’envoi des dossiers réutilise jusqu’à 1 Mio de petits fichiers déjà vérifiés. Les discussions longues actualisent uniquement la partie de l’historique qui a changé. En arrière-plan, Android suspend les actualisations de l’interface et Windows suit uniquement les non-lus.
+Les versions Android et Windows 0.6.5 échangent entre elles et avec les versions 0.6.2 à 0.6.4. Deux téléphones peuvent aussi se joindre directement, sans lancer Filiroh sur un PC. L’envoi des dossiers réutilise jusqu’à 1 Mio de petits fichiers déjà vérifiés. Les discussions longues actualisent uniquement la partie de l’historique qui a changé. En arrière-plan, Android suspend les actualisations de l’interface et Windows suit uniquement les non-lus.
 
 Dans le mode réseau local, Android privilégie le Wi-Fi si une autre interface dispose du même préfixe réseau. Les deux versions reportent la prise en compte des interfaces supplémentaires pendant un transfert lorsque les interfaces précédentes restent disponibles. La disparition d’une adresse peut interrompre le transfert. Utilisez **Reprendre** après reconnexion.
 
@@ -33,7 +33,13 @@ Le premier démarrage ne crée aucun compte distant. Le pseudo et le choix du r�
 
 Ouvrez **Mon profil → À propos** pour voir la version installée, modifier **Vérifier sur GitHub au démarrage** ou lancer un contrôle manuel. Le réglage est enregistré immédiatement sur cet appareil, séparément pour chaque mode de connexion. Il est actif par défaut en mode **Réseau local et Internet** et inactif en mode **Réseau local uniquement**. Si vous l’autorisez en mode local, seul le contrôle ouvre une connexion à GitHub. Les communications Iroh restent locales.
 
-Le contrôle s’effectue en arrière-plan, une fois au démarrage avec un profil configuré. Sans connexion, vous pouvez continuer à utiliser Filiroh. Une version plus récente pour votre appareil fait apparaître un avis au-dessus du profil. **Voir sur GitHub** ouvre la publication dans le navigateur. Vous choisissez quand télécharger et installer le ZIP ou l’APK. Le contrôle ne transmet ni identifiant Iroh, ni contacts, ni messages, ni fichiers. GitHub reçoit une requête HTTPS publique et voit l’adresse IP de connexion.
+Au démarrage, la recherche fonctionne en arrière-plan. Sans connexion, vous pouvez continuer à utiliser Filiroh. GitHub reçoit une requête HTTPS publique et voit l’adresse IP de connexion. Aucune donnée du profil ou des conversations n’est envoyée par la recherche.
+
+1. Lorsqu’une nouvelle version apparaît au-dessus du profil, cliquez sur **Télécharger**. La progression et le bouton **Annuler** restent accessibles depuis **À propos**. Le téléchargement part de GitHub directement dans l’application.
+2. Terminez ou suspendez les transferts de fichiers, puis cliquez sur **Installer…**. Le paquet est vérifié une seconde fois avant installation.
+3. **Windows** remplace les quatre fichiers du programme après confirmation et redémarre avec le même profil. **Android** peut demander d’autoriser Filiroh à installer des applications. Revenez dans Filiroh après cette autorisation et confirmez la mise à jour dans la fenêtre du système. Rouvrez l’application si nécessaire.
+
+La version 0.6.4 ouvre encore la page GitHub. Installez la 0.6.5 une première fois manuellement pour accéder à ces commandes. En cas d’échec de la vérification d’intégrité, relancez la recherche avant de retenter le téléchargement.
 
 ### Fichiers, dossiers et préférences
 
@@ -115,11 +121,17 @@ cargo test --release --locked -- --include-ignored
 python Livrer.py
 ```
 
-Le script `Livrer.py` produit localement l’application `dist/Filiroh-0.6.4/Filiroh.exe`, son lanceur `Filiroh-Portable.cmd`, les archives `dist/Filiroh-Windows-x64.zip` et `dist/Filiroh-sources.zip` et leurs empreintes dans `dist/SHA256.txt`. Le ZIP Windows inclut uniquement le programme, le lanceur, le guide et les notices.
+Le script `Livrer.py` produit localement l’application `dist/Filiroh-0.6.5/Filiroh.exe`, son lanceur `Filiroh-Portable.cmd`, les archives `dist/Filiroh-Windows-x64.zip` et `dist/Filiroh-sources.zip` et leurs empreintes dans `dist/SHA256.txt`. Le ZIP Windows inclut uniquement le programme, le lanceur, le guide et les notices.
 
 Le test d’interface `node examples/maj.cjs` utilise Playwright et Chromium avec des réponses simulées. Les tests Rust vérifient le filtrage par plateforme, les numéros de version et le mode local. L’option `--include-ignored` ajoute une requête réelle au dépôt public.
 
-Pour annoncer une version, créez une [publication GitHub](https://github.com/doniprod/Filiroh/releases) stable avec une étiquette au format `vX.Y.Z` ou `X.Y.Z`. Joignez `Filiroh-Windows-x64.zip` pour Windows et un APK de distribution signé `Filiroh-Android-X.Y.Z.apk` pour Android. Gardez la même signature pour les mises à niveau Android d’une même série. Le moteur consulte les 30 publications les plus récentes et retient le numéro le plus élevé avec un paquet complet pour la plateforme. Une mise à jour des sources seules, un brouillon ou une préversion ne déclenche aucun avis.
+### Préparation des publications
+
+Le moteur retient la version stable la plus élevée parmi les 30 publications récentes du dépôt contenant un paquet pour la plateforme. Il vérifie la signature Ed25519 du nom du fichier, de la taille, de l’étiquette et de l’empreinte SHA-256, puis compare les octets reçus à cette empreinte. Android vérifie aussi le nom du paquet, le numéro de version et le certificat de l’application.
+
+1. Préparez `Filiroh-Windows-x64.zip` et l’APK de distribution signé `Filiroh-Android-X.Y.Z.apk` dans le même dossier. L’APK local de développement utilise une autre signature.
+2. Sur le poste de publication, exécutez `node SignerMisesAJour.cjs <dossier> vX.Y.Z <clé.pem>` avec la phrase secrète fournie dans la variable de processus `FILI_UPDATE_SECRET`. Conservez la clé privée chiffrée hors du dépôt. Le script contrôle sa correspondance avec la clé publique intégrée dans le moteur.
+3. Joignez les deux paquets finaux et le fichier produit `Filiroh-Signatures.json` au brouillon GitHub étiqueté `vX.Y.Z`, avec les notices et les empreintes. Vérifiez les fichiers avant de publier la version stable. Une modification du ZIP ou de l’APK impose de refaire les signatures.
 
 Les tests de connexion directe nécessitent une interface privée active. `tests/groupes.rs` utilise trois profils temporaires pour contrôler les groupes imbriqués, les doublons, les fichiers reçus, les refus individuels et la persistance du suivi. `tests/discussions.rs` couvre les invitations, la migration depuis une base de test 0.3, les messages et fichiers sans créateur, les redémarrages et la synchronisation différée. La commande avec `--include-ignored` ajoute la découverte multicast, le passage entre les deux modes et un essai à trois profils sur relais public. Ce dernier désactive les transports IP directs et mDNS, arrête le créateur puis vérifie le texte, le fichier et le dossier reçus entre les deux membres. Le script de livraison compare chaque fichier décompressé à l’original, regroupe les notices des dépendances et calcule les empreintes SHA-256.
 

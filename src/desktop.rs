@@ -1,4 +1,6 @@
 //! Fenêtre Windows. Seul le document embarqué peut contacter le moteur Rust.
+mod install;
+
 use std::{
     borrow::Cow,
     fs::{self, File},
@@ -106,7 +108,7 @@ fn lock_profile(profile: &Path) -> Result<File> {
 
 pub fn run() -> Result<()> {
     let (profile, downloads) = locations()?;
-    let _instance = lock_profile(&profile)?;
+    let instance = lock_profile(&profile)?;
     let rt = Runtime::new()?;
     let app = rt
         .block_on(App::open(profile.clone(), downloads))
@@ -115,13 +117,20 @@ pub fn run() -> Result<()> {
     rt.block_on(app.shutdown());
     drop(app);
     rt.shutdown_timeout(Duration::from_secs(3));
-    result
+    // Laisser WebView2, SQLite et les connexions se fermer avant la relance.
+    drop(instance);
+    if let Some(update) = result? {
+        let explicit = std::env::args_os().nth(1).is_some();
+        update.restart(explicit.then_some(&profile))?;
+    }
+    Ok(())
 }
 
 enum UiEvent {
     Request(Value),
     Snapshot(u64, Result<(String, Option<u64>)>),
     Reply(u64, Result<Value>, Option<Explorer>),
+    Prepared(u64, Result<install::Prepared>),
     Selected(u64, Result<Value>),
     Dragging(bool),
     Dropped(Vec<PathBuf>),
@@ -206,7 +215,7 @@ impl PendingFiles {
     }
 }
 
-fn run_window(rt: &Runtime, app: &App, profile: &Path) -> Result<()> {
+fn run_window(rt: &Runtime, app: &App, profile: &Path) -> Result<Option<install::Prepared>> {
     let mut events = EventLoopBuilder::<UiEvent>::with_user_event().build();
     let mut size = LogicalSize::new(1170.0_f64, 790.0_f64);
     if let Some(monitor) = events.primary_monitor() {
@@ -228,10 +237,13 @@ fn run_window(rt: &Runtime, app: &App, profile: &Path) -> Result<()> {
     let proxy = events.create_proxy();
     let mut context = WebContext::new(Some(profile.join("WebView2")));
     let view = webview(&window, &mut context, proxy.clone(), app.clone())?;
+    install::cleanup_previous_build();
     let mut pending = PendingFiles::default();
     let mut window_drop = Vec::new();
     let mut hovering = false;
     let mut unread = None;
+    let mut installing = false;
+    let mut update = None;
     events.run_return(|event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
@@ -301,6 +313,33 @@ fn run_window(rt: &Runtime, app: &App, profile: &Path) -> Result<()> {
                     reply(&view, seq, open_release(&request));
                     return;
                 }
+                if cmd == "install_update" {
+                    if installing {
+                        reply(
+                            &view,
+                            seq,
+                            Err(anyhow::anyhow!("Installation déjà en cours.")),
+                        );
+                        return;
+                    }
+                    installing = true;
+                    let app = app.clone();
+                    let proxy = proxy.clone();
+                    rt.spawn(async move {
+                        let result = tokio::task::spawn_blocking(move || {
+                            let tag = request["tag"].as_str().context("Version manquante.")?;
+                            install::prepare(&app, tag)
+                        })
+                        .await
+                        .unwrap_or_else(|_| {
+                            Err(anyhow::anyhow!(
+                                "Préparation de la mise à jour interrompue."
+                            ))
+                        });
+                        let _ = proxy.send_event(UiEvent::Prepared(seq, result));
+                    });
+                    return;
+                }
                 if let Err(e) = pending.authorize(&request) {
                     reply(&view, seq, Err(e));
                     return;
@@ -341,6 +380,24 @@ fn run_window(rt: &Runtime, app: &App, profile: &Path) -> Result<()> {
                     let _ = proxy.send_event(event);
                 });
             }
+            Event::UserEvent(UiEvent::Prepared(seq, result)) => {
+                installing = false;
+                let ready = result.and_then(|prepared| {
+                    ensure!(
+                        !app.transfers_active(),
+                        "Terminez ou suspendez les transferts avant d’installer la mise à jour."
+                    );
+                    Ok(prepared)
+                });
+                match ready {
+                    Ok(prepared) => {
+                        update = Some(prepared);
+                        reply(&view, seq, Ok(Value::Null));
+                        *flow = ControlFlow::Exit;
+                    }
+                    Err(error) => reply(&view, seq, Err(error)),
+                }
+            }
             Event::UserEvent(UiEvent::Selected(seq, result)) => {
                 pending.0 = result
                     .as_ref()
@@ -371,7 +428,7 @@ fn run_window(rt: &Runtime, app: &App, profile: &Path) -> Result<()> {
             _ => {}
         }
     });
-    Ok(())
+    Ok(update)
 }
 
 // Le titre et la barre des tâches ne révèlent ni le nom ni le contenu.

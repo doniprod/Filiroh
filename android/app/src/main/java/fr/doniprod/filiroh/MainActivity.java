@@ -42,6 +42,7 @@ public final class MainActivity extends Activity {
     private WebView page;
     private WifiManager.MulticastLock multicast;
     private JSONObject pending;
+    private final UpdateInstaller installer = new UpdateInstaller(this, UPDATES);
     private File exporting;
     private String selected;
     private long selectedAt;
@@ -154,6 +155,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onDestroy() {
+        installer.close();
         if (page != null) {
             ((FrameLayout) page.getParent()).removeView(page);
             page.destroy();
@@ -205,12 +207,18 @@ public final class MainActivity extends Activity {
     private void handle(JSONObject request) throws Exception {
         String cmd = request.getString("cmd");
         switch (cmd) {
-            case "check_updates":
+            case "check_updates": case "download_update":
                 // L’attente de GitHub ne doit bloquer ni la messagerie ni les sélections.
                 UPDATES.execute(() -> {
                     try { reply(request, Bridge.command(request.toString())); }
                     catch (Exception e) { error(request, e); }
                 });
+                return;
+            case "install_update":
+                runOnUiThread(() -> installer.start(request, failure -> {
+                    if (failure == null) reply(request, "[null,null]");
+                    else error(request, failure);
+                }));
                 return;
             case "open_release":
                 // Le moteur valide le numéro et construit lui-même l’adresse GitHub.
@@ -294,6 +302,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == UpdateInstaller.ACCESS) {
+            installer.afterSettings();
+            return;
+        }
         if (code != PICK || pending == null) return;
         JSONObject request = pending;
         File source = exporting;

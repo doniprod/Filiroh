@@ -89,6 +89,7 @@ struct Inner {
     upload_slots: Semaphore,
     room_relay_slots: Semaphore,
     view_cache: Mutex<view::ViewCache>,
+    updates: updates::Manager,
 }
 
 impl App {
@@ -122,6 +123,8 @@ impl App {
 
     async fn start(profile: PathBuf, downloads: PathBuf, db: Db, key: SecretKey) -> Result<Self> {
         let (name, internet) = db.profile()?;
+        let profile = std::fs::canonicalize(profile)?;
+        updates::cleanup(&profile);
         let partials = destinations::install(&db, &downloads)?;
         let archive_cache = profile.join("Envois");
         if archive_cache.exists() {
@@ -138,7 +141,7 @@ impl App {
             key,
             downloads,
             partials: Mutex::new(partials),
-            profile: std::fs::canonicalize(&profile)?,
+            profile,
             network: Mutex::new(None),
             settings: tokio::sync::Mutex::new(()),
             jobs: Mutex::new(HashMap::new()),
@@ -147,6 +150,7 @@ impl App {
             upload_slots: Semaphore::new(5),
             room_relay_slots: Semaphore::new(5),
             view_cache: Mutex::default(),
+            updates: updates::Manager::default(),
         }));
         if !name.is_empty() {
             app.configure(&name, internet, None).await?;
@@ -334,8 +338,17 @@ impl App {
                         "Recherche automatique désactivée en mode local."
                     );
                 }
-                return updates::check().await;
+                return self.check_updates().await;
             }
+            "download_update" => return self.download_update(field("tag")).await,
+            "update_progress" | "cancel_update" => {
+                return self
+                    .0
+                    .updates
+                    .progress(field("tag"), cmd == "cancel_update");
+            }
+            #[cfg(target_os = "android")]
+            "install_update" => return self.android_update(field("tag")),
             "open_release" => return Ok(Value::String(release_url(field("tag"))?)),
             cmd if cmd.starts_with("room_") => return self.room_command(cmd, &v),
             "group_save" => {

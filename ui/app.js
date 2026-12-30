@@ -12,7 +12,8 @@ function call(cmd, fields = {}) {
     const timeout = setTimeout(() => {
       requests.delete(seq);
       reject(new Error('Filiroh ne répond pas. Réessayez dans un instant.'));
-    }, fields?.paths || ['pick', 'group_pick', 'directory_pick', 'choose_folder', 'choose_photo'].includes(cmd)
+    }, fields?.paths || ['pick', 'group_pick', 'directory_pick', 'choose_folder', 'choose_photo',
+      'download_update', 'install_update'].includes(cmd)
       || (android && ['reveal', 'room_reveal'].includes(cmd)) ? 3600000 : 30000);
     requests.set(seq, {resolve, reject, timeout});
     try {
@@ -237,7 +238,7 @@ function shell() {
       </div>
       <label class="search">${icon('search',18)}<input type="search" aria-label="Rechercher un ami, une discussion ou un groupe" id="search" placeholder="Ami, discussion, groupe"></label>
       <div id="contacts"></div>
-      <div id="update-notice" role="status"></div>
+      <div id="update-notice"></div>
       <div class="aside-footer">
         <button class="share" data-action="share">${icon('id')} Mon identifiant</button>
         <button class="self" title="Mon profil et mes réglages" data-action="settings" id="self"></button>
@@ -1323,28 +1324,64 @@ for (const mode of Object.keys(startupChecks)) {
 }
 const updateMode = () => state.me.internet ? 'internet' : 'local';
 let updateStatus = '', checkingUpdates = false, availableRelease = null, dismissedTag = '';
+let updateDownload = null, installingUpdate = false, updateError = '';
+function updateActions(release) {
+  const error = updateError ? `<span class="update-error" role="alert">${escapeHtml(updateError)}</span>` : '';
+  if (installingUpdate) return '<span role="status">Préparation de l’installation…</span>';
+  if (updateDownload) return `${error}
+    <div class="update-meter">
+      <progress aria-label="Téléchargement de la mise à jour"></progress>
+      <div><small></small>
+        <button type="button" class="plain" data-action="cancel-update" ${updateDownload.cancelling ? 'disabled' : ''}>
+          ${updateDownload.cancelling ? 'Annulation…' : 'Annuler'}
+        </button>
+      </div>
+    </div>`;
+  const size = release.size ? ' · ' + bytes(release.size) : '';
+  return `${error}<button type="button" class="primary" ${checkingUpdates ? 'disabled' : ''}
+    data-action="${release.ready ? 'install-update' : 'download-update'}">
+    ${release.ready ? icon('check',17) + ' Installer…' : icon('download',17) + ' Télécharger' + size}
+  </button>`;
+}
+function showUpdateProgress() {
+  if (!updateDownload) return;
+  const {downloaded, total} = updateDownload;
+  for (const meter of document.querySelectorAll('.update-meter')) {
+    const bar = meter.querySelector('progress');
+    if (total) {
+      bar.max = total;
+      bar.value = downloaded;
+    }
+    meter.querySelector('small').textContent = total && downloaded >= total
+      ? 'Vérification…' : bytes(downloaded) + (total ? ' / ' + bytes(total) : '');
+  }
+}
 function showUpdates() {
   const release = availableRelease;
+  const actions = release ? updateActions(release) : '';
+  const label = release?.ready ? 'prêt à installer' : updateDownload ? 'en téléchargement' : 'disponible';
   update('#update-notice', release && release.tag !== dismissedTag ? `
-    <button type="button" data-action="open-release">
-      <strong>Filiroh ${escapeHtml(release.version)} disponible</strong>
-      <span>Voir sur GitHub ${icon('external',15)}</span>
-    </button>
-    ${tool('dismiss-release','x','Masquer cette mise à jour')}` : '');
+    <div class="update-heading">
+      <strong role="status">Filiroh ${escapeHtml(release.version)} ${label}</strong>
+      ${tool('dismiss-release','x','Masquer cette mise à jour')}
+    </div>${actions}` : '');
+  update('#update-actions', actions);
+  showUpdateProgress();
   const status = $('#update-status');
   if (!status) return;
   status.textContent = checkingUpdates ? 'Recherche en cours…' : updateStatus;
-  $('[data-action="check-updates"]').disabled = checkingUpdates;
+  $('[data-action="check-updates"]').disabled = checkingUpdates || !!updateDownload || installingUpdate;
   $('#about [data-action="open-release"]').hidden = !release;
 }
 async function checkUpdates(manual = false) {
-  if (checkingUpdates) return;
+  if (checkingUpdates || updateDownload || installingUpdate) return;
   checkingUpdates = true;
+  updateError = '';
   showUpdates();
   try {
     const result = await call('check_updates', {manual, localOptIn:!state.me.internet && startupChecks.local});
     availableRelease = result.status === 'available' ? result : null;
-    if (availableRelease) updateStatus = `Filiroh ${result.version} est disponible.`;
+    if (availableRelease) updateStatus = `Filiroh ${result.version} est ${result.ready ? 'prêt à installer' : 'disponible'}.`;
     else if (result.status === 'current') updateStatus = 'Filiroh est à jour.';
     else updateStatus = `Aucune version stable pour ${android ? 'Android' : 'Windows'} sur GitHub.`;
   } catch (error) {
@@ -1352,6 +1389,114 @@ async function checkUpdates(manual = false) {
     updateStatus = error.message || 'Impossible de joindre GitHub.';
   } finally {
     checkingUpdates = false;
+    showUpdates();
+  }
+}
+async function downloadUpdate() {
+  const release = availableRelease;
+  if (!release || release.ready || checkingUpdates || updateDownload || installingUpdate) return;
+  const {tag, version} = release;
+  const job = updateDownload = {downloaded:0, total:release.size, cancelling:false};
+  updateStatus = `Téléchargement de Filiroh ${version}`;
+  updateError = dismissedTag = '';
+  showUpdates();
+  // Ne pas reconstruire les boutons (ni perdre le focus) à chaque paquet.
+  let timer;
+  const poll = async () => {
+    if (job !== updateDownload) return;
+    if (!job.cancelling && !document.hidden) {
+      try {
+        const progress = await call('update_progress', {tag});
+        if (job !== updateDownload) return;
+        job.downloaded = progress.downloaded;
+        job.total = progress.total || job.total;
+        showUpdateProgress();
+      } catch { /* La commande de téléchargement fournit le résultat définitif. */ }
+    }
+    if (job === updateDownload) timer = setTimeout(poll, 450);
+  };
+  timer = setTimeout(poll, 250);
+  try {
+    await call('download_update', {tag});
+    release.ready = true;
+    updateStatus = `Filiroh ${version} est prêt à installer.`;
+  } catch (error) {
+    updateStatus = job.cancelling ? `Téléchargement de Filiroh ${version} annulé.` : `Filiroh ${version} est disponible.`;
+    if (!job.cancelling) updateError = error.message || 'Échec du téléchargement. Réessayez.';
+  } finally {
+    clearTimeout(timer);
+    updateDownload = null;
+    showUpdates();
+  }
+}
+async function cancelUpdate() {
+  const job = updateDownload;
+  if (!job || job.cancelling) return;
+  job.cancelling = true;
+  showUpdates();
+  try { await call('cancel_update', {tag:availableRelease.tag}); }
+  catch (error) {
+    if (job !== updateDownload) return;
+    job.cancelling = false;
+    updateError = error.message;
+    showUpdates();
+  }
+}
+function confirmInstallation() {
+  if (!availableRelease?.ready || checkingUpdates || installingUpdate) return;
+  const form = modal.open && $('#profile');
+  if (form && (form.photo !== undefined || form.choosingPhoto || form.dataset.busy ||
+      form.elements.name.value !== state.me.name || form.elements.internet.value !== String(state.me.internet))) {
+    return toast('Enregistrez vos modifications de profil avant l’installation.', true);
+  }
+  const unsent = [...drafts.values()].some(text => text.trim());
+  showModal(`Installer Filiroh ${escapeHtml(availableRelease.version)} ?`, `
+    <p>${android
+      ? 'Android vous demandera de confirmer la mise à jour. Si nécessaire, autorisez les installations depuis Filiroh dans les réglages, puis revenez ici.'
+      : 'Filiroh va se fermer et redémarrer avec votre profil actuel.'}</p>
+    ${unsent ? `<label class="startup-check">
+      <input type="checkbox" id="discard-drafts">
+      <span>Installer maintenant et abandonner mes brouillons non envoyés.</span>
+    </label>` : ''}
+    <div class="actions">
+      <button type="button" class="secondary" data-action="close" autofocus>Plus tard</button>
+      <button type="button" class="primary" data-action="confirm-install" ${unsent ? 'disabled' : ''}>
+        ${android ? 'Continuer sur Android' : 'Installer et redémarrer'}
+      </button>
+    </div>`, 'install-update');
+}
+async function installUpdate() {
+  const release = availableRelease;
+  if (!release?.ready || installingUpdate || !modal.open || modal.dataset.panel !== 'install-update'
+      || $('#discard-drafts')?.checked === false) return;
+  installingUpdate = true;
+  updateError = '';
+  const button = $('[data-action="confirm-install"]');
+  const caption = button.textContent;
+  button.textContent = 'Préparation…';
+  for (const control of modal.querySelectorAll('button, input')) control.disabled = true;
+  showUpdates();
+  try {
+    await call('install_update', {tag:release.tag});
+    if (android) updateStatus = 'Confirmez l’installation dans Android. Si vous avez annulé, vous pouvez réessayer.';
+    if (modal.dataset.panel === 'install-update') modal.close();
+  } catch (error) {
+    updateError = error.message || 'Installation impossible. Réessayez.';
+    if (updateError.startsWith('Mise à jour à retélécharger.')) {
+      release.ready = false;
+      updateStatus = `Filiroh ${release.version} est disponible.`;
+    }
+    if (modal.open && modal.dataset.panel === 'install-update') {
+      if (!release.ready) modal.close();
+      else report(error);
+    }
+    dismissedTag = '';
+  } finally {
+    installingUpdate = false;
+    if (button.isConnected) {
+      button.textContent = caption;
+      for (const control of modal.querySelectorAll('button, input')) control.disabled = false;
+    }
     showUpdates();
   }
 }
@@ -1373,9 +1518,10 @@ function about(version) {
         </span>
       </label>
       <p id="update-status" role="status"></p>
+      <div id="update-actions"></div>
       <div>
         <button type="button" class="secondary" data-action="check-updates">${icon('retry',17)} Vérifier sur GitHub</button>
-        <button type="button" class="primary" data-action="open-release" hidden>Voir sur GitHub ${icon('external',16)}</button>
+        <button type="button" class="plain" data-action="open-release" hidden>Notes de version ${icon('external',16)}</button>
       </div>
     </div>
     <p>Filiroh relie vos appareils en Wi-Fi ou par Internet pour échanger des messages, des fichiers et des dossiers.</p>
@@ -1743,6 +1889,10 @@ async function handleButton(button) {
     case 'add': return addFriend();
     case 'settings': return settings();
     case 'check-updates': return checkUpdates(true);
+    case 'download-update': return downloadUpdate();
+    case 'cancel-update': return cancelUpdate();
+    case 'install-update': return confirmInstallation();
+    case 'confirm-install': return installUpdate();
     case 'open-release':
       if (availableRelease) return call('open_release', {tag:availableRelease.tag});
       return;
@@ -1939,6 +2089,7 @@ document.addEventListener('submit', async event => {
   finally { delete form.dataset.busy; }
 });
 document.addEventListener('input', ({target}) => {
+  if (target.id === 'discard-drafts') $('[data-action="confirm-install"]').disabled = !target.checked;
   if (target.id === 'startup-check') {
     const mode = updateMode();
     try {

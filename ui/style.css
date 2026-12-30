@@ -100,6 +100,13 @@ fieldset { padding: 0; border: none; min-width: 0; margin: 24px 0; }
 #update-status { color:var(--ink); overflow-wrap:anywhere; }
 .update-check > div { display:flex; flex-wrap:wrap; gap:8px; }
 .update-check button { padding-inline:12px; flex:auto; }
+#update-actions:not(:empty) { margin-bottom:12px; }
+.update-error { display:block; width:100%; overflow-wrap:anywhere; color:var(--red); font-size:13px; }
+.update-meter { width:100%; min-width:0; }
+.update-meter progress { margin:3px 0; }
+.update-meter > div { display:flex; justify-content:space-between; align-items:center; gap:6px; }
+.update-meter button.plain { flex:none; padding:4px 0 4px 4px; min-height:32px; }
+.update-meter small { margin:0; color:var(--ink); font-variant-numeric:tabular-nums; }
 .shortcut { font-size:13px; padding-top:7px; }
 #about p + .shortcut { border-top:1px solid var(--line); padding-top:12px; }
 .shortcut kbd { padding:2px 7px; border:1px solid var(--line); background:var(--paper); border-radius:6px; white-space:nowrap; font:inherit; }
@@ -181,15 +188,14 @@ aside .search { margin: 0 20px; }
 .no-contacts .icon, .empty-chat .icon { color: var(--muted); }
 .aside-footer { padding: 0 12px 8px; }
 #update-notice:not(:empty) {
-  display:flex; align-items:center; gap:3px; color:var(--green); background:var(--leaf);
-  border-radius:14px; padding:4px; margin:4px 12px 8px; font-size:14px;
+  background:var(--leaf); border-radius:14px; padding:2px 12px 11px;
+  margin:4px 12px 8px; font-size:14px; overflow-wrap:anywhere;
 }
-#update-notice [data-action=open-release] {
-  flex:1; flex-direction:column; align-items:flex-start; text-align:left; overflow-wrap:anywhere;
-  padding:6px 9px; gap:2px; font-size:13px;
-}
-#update-notice strong { color:var(--ink); font-size:14px; }
-#update-notice button:hover { background:var(--paper); }
+.update-heading { display:flex; align-items:center; justify-content:space-between; gap:3px; margin-right:-8px; }
+#update-notice .tool:hover { background:var(--paper); }
+#update-notice .primary { width:100%; min-height:40px; padding:8px; }
+#update-notice .update-error { margin:0 0 8px; max-height:5.8em; overflow:auto; }
+.android #update-notice :is(.primary,.plain) { min-height:44px; }
 .share { color: var(--green); width: 100%; justify-content: flex-start; padding: 12px; margin: 4px auto 8px; font-size: 14px; }
 .aside-footer::after { content: ''; display: block; }
 .self { border-top: 1px solid var(--line); border-radius: 0; }
@@ -586,6 +592,9 @@ dialog[data-panel=room-offer] { overflow-wrap:anywhere; }
 @media(max-height:750px) {
   .android aside:has(#update-notice:not(:empty)) .no-contacts { margin-top:12px; }
   .android aside:has(#update-notice:not(:empty)) .no-contacts .vignette { width:90px; }
+}
+@media(max-height:710px) {
+  .android aside:has(#update-notice:not(:empty)) .no-contacts .vignette { display:none; }
 }
 .android .aside-footer {
   display:flex; align-items:center; gap:8px; border-top:1px solid var(--line); padding:7px 12px;

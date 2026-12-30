@@ -24,6 +24,8 @@ async function test(browser, android) {
     };
     window.checks = [];
     window.opened = [];
+    window.actions = [];
+    window.progressBytes = 2048;
     window.ipc = { postMessage(raw) {
       const request = JSON.parse(raw);
       const {seq, cmd} = request;
@@ -37,6 +39,18 @@ async function test(browser, android) {
         window.finish = (data, error = null) => reply(seq, data, error);
         return;
       }
+      if (cmd === 'update_progress') {
+        return reply(seq, {downloaded:progressBytes,total:4096}, null);
+      }
+      if (['download_update','cancel_update','install_update'].includes(cmd)) {
+        actions.push([cmd, request.tag]);
+        if (cmd === 'download_update') {
+          window.downloadFinished = (error = null) => reply(seq, null, error);
+          return;
+        }
+        if (cmd === 'cancel_update') window.downloadFinished('Annulation.');
+        if (cmd === 'install_update') return reply(seq, null, window.installError || null);
+      }
       if (cmd === 'open_release') opened.push(request.tag);
       reply(seq, null, null);
     }};
@@ -49,7 +63,11 @@ async function test(browser, android) {
   const manual = page.locator('[data-action="check-updates"]');
   const automatic = page.locator('#startup-check');
   const notice = page.locator('#update-notice');
-  const available = {status:'available', version:'1.0.1', tag:'v1.0.1'};
+  const available = {status:'available', version:'1.0.1', tag:'v1.0.1', size:4096, ready:false};
+  const download = '[data-action="download-update"]';
+  const install = '[data-action="install-update"]';
+  const confirm = page.locator('[data-action="confirm-install"]');
+  const close = '#modal [data-action="close"]';
 
   await page.goto('https://filiroh.localhost/');
   await page.focus('#search');
@@ -58,7 +76,17 @@ async function test(browser, android) {
   await page.evaluate(data => finish(data), available);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'search');
   assert.match(await notice.innerText(), /1\.0\.1/);
-  await notice.locator('[data-action="open-release"]').click();
+  assert.match(await notice.locator(download).innerText(), /Télécharger.*4.*Ko/);
+  await notice.locator(download).click();
+  await page.waitForSelector('#update-notice progress[value="2048"]');
+  assert.match(await notice.innerText(), /2.*Ko \/ 4.*Ko/);
+  await openAbout();
+  assert.ok(await manual.isDisabled());
+  assert.equal(await page.locator('#about progress').getAttribute('value'), '2048');
+  await page.click('#about [data-action="cancel-update"]');
+  assert.match(await status.innerText(), /annulé/);
+  assert.ok(await manual.isEnabled());
+  await page.click(close);
   await notice.locator('[data-action="dismiss-release"]').click();
   await page.evaluate(() => refresh());
   assert.equal(await notice.innerText(), '');
@@ -69,13 +97,59 @@ async function test(browser, android) {
     const modal = document.getElementById('modal');
     return modal.scrollWidth <= modal.clientWidth;
   }));
+  await page.click('#about ' + download);
+  await page.evaluate(() => downloadFinished('Échec réseau. Réessayez.'));
+  assert.match(await page.locator('#about .update-error').innerText(), /Échec réseau/);
+  await page.click('#about ' + download);
+  await page.evaluate(() => { window.progressBytes = 4096; });
+  await page.waitForSelector('#about progress[value="4096"]');
+  assert.match(await page.locator('#about .update-meter').innerText(), /Vérification/);
+  await page.evaluate(() => downloadFinished());
+  assert.ok(await page.locator('#about ' + install).isVisible());
+  assert.deepEqual(await page.evaluate(() => actions), [
+    ['download_update','v1.0.1'], ['cancel_update','v1.0.1'],
+    ['download_update','v1.0.1'], ['download_update','v1.0.1']
+  ]);
+  await page.fill('#name','Béatrice');
+  await page.click('#about ' + install);
+  assert.equal(await page.inputValue('#name'), 'Béatrice');
+  assert.match(await page.locator('#errors').innerText(), /Enregistrez/);
+  await page.fill('#name','Alex');
+  await page.evaluate(() => drafts.set('abc','Message non envoyé'));
+  await page.click('#about ' + install);
+  assert.ok(await confirm.isDisabled());
+  await page.click('#modal .actions [data-action=close]');
+  assert.equal(await page.evaluate(() => drafts.get('abc')), 'Message non envoyé');
+  await notice.locator(install).click();
+  assert.match(await page.locator('#modal').innerText(), android ? /autorisez les installations/ : /redémarrer/);
+  await page.check('#discard-drafts');
+  assert.ok(await confirm.isEnabled());
+  await page.evaluate(() => { window.installError = 'Mise à jour à retélécharger. Fichier absent.'; });
+  await confirm.click();
+  assert.ok(await notice.locator(download).isVisible());
+  assert.match(await notice.innerText(), /Fichier absent/);
+  assert.equal(await page.evaluate(() => drafts.get('abc')), 'Message non envoyé');
+  await page.evaluate(() => { drafts.clear(); window.installError = 'Transfert en cours.'; });
+  await openAbout();
+  await manual.click();
+  await page.evaluate(data => finish({...data, ready:true}), available);
+  await page.click('#about ' + install);
+  assert.ok(await confirm.isEnabled());
+  await confirm.click();
+  assert.match(await page.locator('#errors').innerText(), /Transfert en cours/);
+  await page.evaluate(() => { window.installError = null; });
+  await confirm.click();
+  assert.ok(!(await page.locator('#modal').isVisible()));
+  assert.deepEqual(await page.evaluate(() => actions.slice(-3)), Array(3).fill(['install_update','v1.0.1']));
+  assert.deepEqual(await page.evaluate(() => opened), []);
+  await openAbout();
   await page.click('#about [data-action="open-release"]');
-  assert.deepEqual(await page.evaluate(() => opened), ['v1.0.1', 'v1.0.1']);
+  assert.deepEqual(await page.evaluate(() => opened), ['v1.0.1']);
   await manual.click();
   assert.ok(await manual.isDisabled());
   await page.evaluate(() => finish({status:'current', version:'1.0.0', tag:'v1.0.0'}));
   assert.match(await status.innerText(), /à jour/);
-  assert.deepEqual(await page.evaluate(() => checks), [false, true]);
+  assert.deepEqual(await page.evaluate(() => checks), [false, true, true]);
 
   await page.goto('https://filiroh.localhost/?local');
   await openAbout();
