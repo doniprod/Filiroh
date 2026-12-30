@@ -15,9 +15,28 @@ struct Engine {
 }
 
 static ENGINE: OnceLock<Engine> = OnceLock::new();
+static EXPORTS: OnceLock<tokio::sync::Notify> = OnceLock::new();
+
+pub(super) fn legacy_enabled() -> bool {
+    EXPORTS.get().is_some()
+}
+
+pub(super) fn wake_exports() {
+    if let Some(notify) = EXPORTS.get() {
+        notify.notify_one();
+    }
+}
+
 static CONTEXT: OnceLock<Global<JObject<'static>>> = OnceLock::new();
 
-fn initialize(env: &mut Env, class: JClass, context: JObject, root: PathBuf) -> Result<()> {
+fn initialize(
+    env: &mut Env,
+    class: JClass,
+    context: JObject,
+    root: PathBuf,
+    public: PathBuf,
+    legacy: bool,
+) -> Result<()> {
     ensure!(ENGINE.get().is_none(), "Filiroh est déjà lancé.");
     let vm = env.get_java_vm()?;
     let global = env.new_global_ref(&context)?;
@@ -52,7 +71,21 @@ fn initialize(env: &mut Env, class: JClass, context: JObject, root: PathBuf) -> 
         .worker_threads(2)
         .enable_all()
         .build()?;
-    let app = rt.block_on(App::start(profile, root.join("Recus"), db, key))?;
+    if legacy {
+        ensure!(
+            public.as_os_str().is_empty(),
+            "Mode de stockage incompatible."
+        );
+        android_saves::install(&db)?;
+        EXPORTS.get_or_init(tokio::sync::Notify::new);
+    }
+    let downloads = if public.as_os_str().is_empty() {
+        root.join("Recus")
+    } else {
+        archives::set_downloads(&public)?;
+        public
+    };
+    let app = rt.block_on(App::start(profile, downloads, db, key))?;
     ENGINE
         .set(Engine { rt, app })
         .map_err(|_| anyhow::anyhow!("Filiroh est déjà lancé."))
@@ -91,11 +124,51 @@ pub extern "system" fn Java_fr_doniprod_filiroh_Bridge_init<'a>(
     class: JClass<'a>,
     context: JObject<'a>,
     root: JString<'a>,
+    public: JString<'a>,
+    legacy: jni::sys::jboolean,
 ) -> JString<'a> {
     unowned
         .with_env(|env| -> jni::errors::Result<_> {
-            let error = initialize(env, class, context, PathBuf::from(root.to_string())).err();
+            let error = initialize(
+                env,
+                class,
+                context,
+                PathBuf::from(root.to_string()),
+                PathBuf::from(public.to_string()),
+                legacy,
+            )
+            .err();
             env.new_string(error.map_or_else(String::new, |e| format!("{e:#}")))
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+// Appelé uniquement par le travailleur Android 8 à 10. Ni attente active,
+// ni transaction ouverte durant la copie vers le fournisseur de documents.
+fn wait_for_save(previous: &str, name: &str) -> Result<String> {
+    let engine = ENGINE.get().context("Moteur indisponible.")?;
+    let wake = EXPORTS.get().context("Mode de stockage incompatible.")?;
+    let mut previous = previous;
+    loop {
+        if let Some(job) = android_saves::next(&engine.app.0.db.lock(), previous, name)? {
+            return Ok(serde_json::to_string(&job)?);
+        }
+        previous = "";
+        engine.rt.block_on(wake.notified());
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_fr_doniprod_filiroh_Bridge_nextSave<'a>(
+    mut unowned: EnvUnowned<'a>,
+    _: JClass<'a>,
+    previous: JString<'a>,
+    name: JString<'a>,
+) -> JString<'a> {
+    unowned
+        .with_env(|env| -> jni::errors::Result<_> {
+            let item = wait_for_save(&previous.to_string(), &name.to_string());
+            env.new_string(item.unwrap_or_default())
         })
         .resolve::<ThrowRuntimeExAndDefault>()
 }

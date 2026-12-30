@@ -13,6 +13,28 @@ const PREFIX: &str = ".filiroh-";
 #[cfg(target_os = "android")]
 static ANDROID_ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
+// Seconde racine réservée aux réceptions. Elle ne donne aucun droit de lire
+// un chemin public comme source d'une offre à un correspondant.
+#[cfg(target_os = "android")]
+static DOWNLOADS: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
+pub(crate) fn set_downloads(dir: &Path) -> Result<()> {
+    ensure!(
+        dir.is_absolute()
+            && dir.file_name().is_some()
+            && !dir.components().any(|c| c == Component::ParentDir)
+            && DOWNLOADS.get_or_init(|| dir.to_owned()) == dir,
+        "Dossier de réception Android incorrect."
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn downloads() -> Option<&'static Path> {
+    DOWNLOADS.get().map(PathBuf::as_path)
+}
+
 /// Racine fournie par Android, en dehors de toute commande provenant de la vue.
 #[cfg(target_os = "android")]
 pub(crate) fn set_android_root(root: &Path) -> Result<()> {
@@ -197,9 +219,15 @@ pub(crate) fn guard_parents(path: &Path) -> Result<Vec<File>> {
         #[cfg(test)]
         let root = root.or(Some(tmp.as_path()));
         let root = root.context("Stockage privé Android non initialisé.")?;
+        // Seul le pont natif fournit ce répertoire. Contrôler aussi le
+        // parent Download mais pas les points de montage système en amont.
+        let root = downloads()
+            .filter(|dir| path.starts_with(dir))
+            .and_then(Path::parent)
+            .unwrap_or(root);
         let relative = path
             .strip_prefix(root)
-            .context("Chemin hors du stockage privé Android.")?;
+            .context("Chemin hors du stockage autorisé de Filiroh.")?;
         path.ancestors().take(relative.components().count() + 1)
     };
     #[cfg(windows)]

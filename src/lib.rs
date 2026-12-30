@@ -2,6 +2,8 @@
 //! or a peer-supplied path. Each profile is independent.
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(any(test, target_os = "android"))]
+mod android_saves;
 mod archives;
 mod db;
 mod destinations;

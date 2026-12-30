@@ -3,7 +3,9 @@ package fr.doniprod.filiroh;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -13,6 +15,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.UUID;
 
@@ -20,22 +23,29 @@ import java.util.UUID;
  * Avec Windows : -e peer <code de examples/interop_android.rs>.
  * Entre Android : -e host yes, puis -e peer <FILIROH_CODE> -e hostAndroid yes sur le second.
  * Ajouter -e local yes de chaque côté pour imposer la connexion directe sur le LAN.
+ * Android 11+ : -e public yes vérifie Téléchargements/Filiroh dans un dossier de test neuf.
+ * Ajouter -e groupFiles yes pour les pièces jointes de groupe avec le banc Windows adapté.
  */
 public final class InteropTest extends Instrumentation {
     private static final int FILE_LEN = 524_325;
     private static final int NESTED_LEN = 262_157;
     private static final String HOST_LABEL = "Android hôte";
+    private static final byte[] SENTINEL = {17, 0, 29, 71};
     private String code;
     private String peer = "";
     private String mine, remote;
     private boolean host, bothAndroid;
     private boolean local;
+    private boolean publicTest, groupFiles;
+    private File publicFolder;
     private long started;
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         code = args == null ? "" : args.getString("peer", "").trim();
         local = args != null && "yes".equals(args.getString("local"));
+        publicTest = args != null && "yes".equals(args.getString("public"));
+        groupFiles = args != null && "yes".equals(args.getString("groupFiles"));
         host = args != null && "yes".equals(args.getString("host"));
         bothAndroid = host || (args != null && "yes".equals(args.getString("hostAndroid")));
         mine = host ? HOST_LABEL : "Android";
@@ -55,7 +65,18 @@ public final class InteropTest extends Instrumentation {
             File dir = new File(context.getCacheDir(), "test-" + UUID.randomUUID());
             Files.createDirectory(dir.toPath());
             root = dir;
-            Bridge.start(context, root);
+            if (publicTest) {
+                require(Build.VERSION.SDK_INT >= 30, "Le test public requiert Android 11 ou plus récent.");
+                File parent = publicParent();
+                Files.createDirectories(parent.toPath());
+                require(!Files.isSymbolicLink(parent.toPath()), "Dossier de test redirigé");
+                File fresh = new File(parent, "interop-" + UUID.randomUUID());
+                Files.createDirectory(fresh.toPath());
+                publicFolder = fresh;
+                Bridge.start(context, root, publicFolder);
+            } else {
+                Bridge.start(context, root);
+            }
             exchange(root);
             report.putString(REPORT_KEY_STREAMRESULT,
                     "\nINTEROP OK — " + mine + " ↔ " + remote
@@ -65,9 +86,31 @@ public final class InteropTest extends Instrumentation {
         } catch (Throwable error) {
             report.putString(REPORT_KEY_STREAMRESULT, "\nINTEROP ÉCHEC\n" + Log.getStackTraceString(error));
         } finally {
+            if (publicFolder != null) {
+                try {
+                    File parent = publicParent();
+                    require(publicFolder.getParentFile().equals(parent)
+                                    && publicFolder.getName().matches("interop-[0-9a-f-]{36}")
+                                    && !Files.isSymbolicLink(parent.toPath())
+                                    && !Files.isSymbolicLink(publicFolder.toPath())
+                                    && publicFolder.getCanonicalFile().getParentFile().equals(parent.getCanonicalFile()),
+                            "Nettoyage refusé hors du dossier d’essai");
+                    removeTestData(publicFolder);
+                    require(!publicFolder.exists(), "Le dossier d’essai subsiste");
+                } catch (Exception | AssertionError error) {
+                    result = Activity.RESULT_CANCELED;
+                    report.putString(REPORT_KEY_STREAMRESULT, report.getString(REPORT_KEY_STREAMRESULT, "")
+                            + "\nÉCHEC du nettoyage public\n" + Log.getStackTraceString(error));
+                }
+            }
             if (root != null) removeTestData(root);
             finish(result, report);
         }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static File publicParent() {
+        return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Filiroh");
     }
 
     private static void removeTestData(File entry) {
@@ -156,7 +199,7 @@ public final class InteropTest extends Instrumentation {
         return n;
     }
 
-    private void download(String room, JSONArray messages, String name) throws Exception {
+    private String download(String room, JSONArray messages, String name) throws Exception {
         for (int i = 0; i < messages.length(); i++) {
             JSONObject m = messages.getJSONObject(i);
             if (m.getBoolean("mine") || !"offered".equals(m.getString("status"))) continue;
@@ -165,7 +208,7 @@ public final class InteropTest extends Instrumentation {
             require(file.getLong("size") <= 1_048_576, "Offre de test trop volumineuse");
             if (room.isEmpty()) command("download", "peer", peer, "id", m.getString("id"));
             else command("room_download", "room", room, "id", m.getString("id"));
-            return;
+            return m.getString("id");
         }
         throw new AssertionError("Offre absente — " + name);
     }
@@ -193,9 +236,8 @@ public final class InteropTest extends Instrumentation {
         require(children != null && children.length == count, "Contenu du dossier inattendu — " + dir);
     }
 
-    private static void verify(File dir, String label, int seed) throws IOException {
-        File tree = new File(dir, "Dossier " + label);
-        require(Arrays.equals(Files.readAllBytes(new File(dir, label + ".bin").toPath()),
+    private static void verify(File file, File tree, String label, int seed) throws IOException {
+        require(Arrays.equals(Files.readAllBytes(file.toPath()),
                 bytes(FILE_LEN, seed)), "Fichier différent — " + label);
         require(Arrays.equals(Files.readAllBytes(new File(tree, "Été/vue 01.bin").toPath()),
                 bytes(NESTED_LEN, seed + 1)), "Fichier imbriqué différent — " + label);
@@ -204,6 +246,23 @@ public final class InteropTest extends Instrumentation {
         verifyChildren(new File(tree, "vide"), 0);
         verifyChildren(new File(tree, "Été"), 1);
         verifyChildren(tree, 3);
+    }
+
+    private File saved(String room, JSONArray messages, String id) throws Exception {
+        for (int i = 0; i < messages.length(); i++) {
+            JSONObject message = messages.getJSONObject(i);
+            if (message.getBoolean("mine") || !id.equals(message.getString("id"))) continue;
+            String name = message.getString("saved_as");
+            require(!name.isEmpty() && name.equals(new File(name).getName())
+                    && !name.equals(".") && !name.equals(".."), "Nom de réception incorrect — " + name);
+            File local = new File(publicFolder, name);
+            Object path = room.isEmpty() ? command("reveal", "peer", peer, "id", id)
+                    : command("room_reveal", "room", room, "id", id);
+            require(!Files.isSymbolicLink(local.toPath()) && local.getCanonicalFile().equals(
+                    new File((String) path).getCanonicalFile()), "Chemin de réception incorrect — " + name);
+            return local;
+        }
+        throw new AssertionError("Pièce reçue absente — " + id);
     }
 
     private static String greeting(String label) {
@@ -261,13 +320,39 @@ public final class InteropTest extends Instrumentation {
         JSONObject offered = awaitRoom(room, "deux offres de " + remote, (state, messages) ->
                 (!direct || hasText(messages, greeting(remote), false)) && count(messages, "offered", false) == 2);
         JSONArray messages = offered.getJSONArray("messages");
-        download(room, messages, prefix + remote + ".bin");
-        download(room, messages, "Dossier " + prefix + remote);
+        String label = prefix + remote;
+        File inbox = new File(root, "Recus");
+        File destination = publicTest ? publicFolder : inbox;
+        File file = new File(destination, label + ".bin");
+        File tree = new File(destination, "Dossier " + label);
+        File marker = new File(tree, "sentinelle.txt");
+        if (publicTest && direct) {
+            Files.write(file.toPath(), SENTINEL, StandardOpenOption.CREATE_NEW);
+            Files.createDirectory(tree.toPath());
+            Files.write(marker.toPath(), SENTINEL, StandardOpenOption.CREATE_NEW);
+        }
+        String fileId = download(room, messages, file.getName());
+        String treeId = download(room, messages, tree.getName());
         // Une offre de groupe reste disponible pour les autres membres. Seuls
         // les envois individuels deviennent « done » après l'accusé du lecteur.
         JSONObject done = awaitRoom(room, direct ? "deux réceptions et deux accusés" : "réceptions de groupe",
                 (state, list) -> count(list, "done", false) == 2 && (!direct || count(list, "done", true) == 2));
-        verify(new File(root, "Recus"), prefix + remote, (host ? 71 : 21) + offset);
+        if (publicTest) {
+            File savedFile = saved(room, done.getJSONArray("messages"), fileId);
+            File savedTree = saved(room, done.getJSONArray("messages"), treeId);
+            if (direct) {
+                require(!savedFile.equals(file) && !savedTree.equals(tree), "Nom en double non ajusté");
+                require(Arrays.equals(Files.readAllBytes(file.toPath()), SENTINEL)
+                        && Arrays.equals(Files.readAllBytes(marker.toPath()), SENTINEL),
+                        "Un original a été écrasé");
+                verifyChildren(tree, 1);
+            }
+            file = savedFile;
+            tree = savedTree;
+            if (inbox.exists()) verifyChildren(inbox, 0);
+            status("Réception publique vérifiée — " + file.getName() + " et " + tree.getName());
+        }
+        verify(file, tree, label, (host ? 71 : 21) + offset);
         String route = contact(done).getString("route");
         if (local) require("direct".equals(route) && !done.getJSONObject("me").getBoolean("relay"),
                 "Trajet local inattendu — " + route);
@@ -292,7 +377,7 @@ public final class InteropTest extends Instrumentation {
         command("room_send", "room", room, "text", "Discussion depuis " + mine);
         if (!host) awaitRoom(room, "réponse au groupe", (state, list) ->
                 hasText(list, "Discussion depuis " + remote, false));
-        if (bothAndroid) transfer(root, room);
+        if (bothAndroid || (publicTest && groupFiles)) transfer(root, room);
     }
 
     private void exchange(File root) throws Exception {

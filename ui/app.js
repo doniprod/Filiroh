@@ -969,9 +969,12 @@ function command(action, glyph, label, cls = '') {
   return `<button class="small ${cls}" data-action="${action}">${icon(glyph, 15)} ${label}</button>`;
 }
 const percentDone = m => m.file.size ? Math.min(100,Math.floor(100 * m.progress / m.file.size)) : 0;
+const savedName = m => android && m.file && !m.mine && m.status === 'done' &&
+  typeof m.saved_as === 'string' ? m.saved_as : '';
 function attachment(message, readOnly) {
   const {file, mine, status} = message;
   const percent = percentDone(message);
+  const saved = savedName(message);
   let label = '', controls = '';
   switch (status) {
     case 'preparing':
@@ -989,12 +992,16 @@ function attachment(message, readOnly) {
     case 'paused':
       label = 'En pause';
       break;
+    case 'saving':
+      label = 'Enregistrement dans Téléchargements/Filiroh…';
+      break;
     case 'done':
       label = mine ? 'Envoyé' : 'Reçu';
       if (!mine) {
         if (!android) controls = command('reveal', 'folder', 'Voir dans le dossier');
-        else if (isDirectory(file)) controls = command('reveal', 'folder', 'Enregistrer le dossier');
-        else controls = command('save-file', 'download', 'Enregistrer') + command('reveal', 'send', 'Partager');
+        else if (isDirectory(file)) controls = command('reveal', 'folder', saved ? 'Copier ailleurs' : 'Enregistrer le dossier');
+        else controls = command('save-file', 'download', saved ? 'Copier ailleurs' : 'Enregistrer') +
+          command('reveal', 'send', 'Partager');
       }
       break;
     case 'declined':
@@ -1023,7 +1030,9 @@ function attachment(message, readOnly) {
   const active = ['transferring','preparing','paused'].includes(status);
   return `<div class="file">
     <div class="file-info"><span>${icon(fileIcon(file),23)}</span>
-      <div><strong dir="ltr">${escapeHtml(file.name)}</strong><small>${fileSize(file)} · ${label}${active ? ` · <span class="percent">${percent} %</span>` : ''}<span class="transfer-rate" style="display:block;font-variant-numeric:tabular-nums">${readOnly ? '' : fileRates(message)}</span></small></div>
+      <div><strong dir="ltr">${escapeHtml(file.name)}</strong><small>${fileSize(file)} · ${label}${active ? ` · <span class="percent">${percent} %</span>` : ''}<span class="transfer-rate" style="display:block;font-variant-numeric:tabular-nums">${readOnly ? '' : fileRates(message)}</span></small>
+        ${saved ? `<small dir="ltr">${icon('folder',14)} Téléchargements/Filiroh${saved === file.name ? '' : `/<bdi>${escapeHtml(saved)}</bdi>`}</small>` : ''}
+      </div>
     </div>
     ${active && !readOnly ? `<progress max="100" value="${percent}" aria-label="${message.streams > 1 ? 'Progression moyenne des envois' : 'Progression'}"></progress>` : ''}
     ${controls ? `<div class="file-actions">${controls}</div>` : ''}
@@ -1066,7 +1075,8 @@ function scrollEnd() {
 function sameBubble(a,b) {
   return a.ts === b.ts && a.mine === b.mine && a.author === b.author && a.name === b.name &&
     a.status === b.status && a.text === b.text && a.error === b.error && a.streams === b.streams &&
-    a.file?.name === b.file?.name && a.file?.size === b.file?.size && isDirectory(a.file) === isDirectory(b.file);
+    a.saved_as === b.saved_as && a.file?.name === b.file?.name && a.file?.size === b.file?.size &&
+    isDirectory(a.file) === isDirectory(b.file);
 }
 
 function copyProgress(target, source) {
@@ -1105,9 +1115,11 @@ function visibleAnchor(log, articles, rows) {
 // que ceux consultés pendant une recherche, sans prolonger leur durée de vie.
 function matchesQuery(message, room, index) {
   const text = message.file?.name || message.text;
+  const saved = savedName(message);
   let entry = index.get(message);
-  if (!entry || entry.text !== text || entry.name !== message.name) {
-    entry = {text, name:message.name, content:normalize(text)};
+  if (!entry || entry.text !== text || entry.name !== message.name || entry.saved !== saved) {
+    entry = {text, name:message.name, saved, content:normalize(text)};
+    if (saved && saved !== text) entry.content += '\n' + normalize(saved);
     index.set(message,entry);
   }
   if (entry.content.includes(query)) return true;
@@ -1586,7 +1598,8 @@ function settings() {
     </section>
     ${android ? `<section class="section">
       <h4>Fichiers reçus</h4>
-      <p>Les téléchargements restent dans Filiroh. Avant de désinstaller l’application, conservez vos fichiers ailleurs avec « Enregistrer » ou « Enregistrer le dossier » dans la conversation.</p>
+      <p>Touchez « Accepter » pour recevoir un fichier ou un dossier. Une fois le transfert terminé, retrouvez-le dans <strong>Téléchargements/Filiroh</strong>.</p>
+      <p>Si l’enregistrement échoue, un message apparaît dans la conversation. Pour les anciennes réceptions conservées uniquement dans Filiroh, touchez « Enregistrer » ou « Enregistrer le dossier » avant de désinstaller l’application.</p>
     </section>` : `<section class="section">
       <h4>Dossier de téléchargement par défaut</h4>
       <div id="folder-controls">${folderControls(false)}</div>

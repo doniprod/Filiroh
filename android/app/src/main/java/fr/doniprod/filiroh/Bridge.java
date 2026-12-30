@@ -1,6 +1,10 @@
 package fr.doniprod.filiroh;
 
 import android.content.Context;
+import android.os.Build;
+import android.util.Log;
+
+import org.json.JSONArray;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 
@@ -21,18 +25,61 @@ final class Bridge {
     private static File active;
     static { System.loadLibrary("filiroh"); }
 
-    private static native String init(Context context, String root);
+    private static native String init(Context context, String root, String downloads, boolean legacy);
+    private static native String nextSave(String previous, String name);
     static native String command(String json);
     static native String preparePhoto(String path);
     static native byte[] photo(String hash);
 
     static synchronized void start(Context context, File root) throws IOException {
+        File publicFolder = Build.VERSION.SDK_INT >= 30 && root.equals(context.getFilesDir())
+                ? Documents.downloads() : null;
+        start(context, root, publicFolder);
+    }
+
+    static synchronized void start(Context context, File root, File publicFolder) throws IOException {
         if (root.equals(active)) return;
         if (active != null) throw new IOException("Un autre profil est en cours d’utilisation.");
         if (!root.isDirectory() && !root.mkdirs()) throw new IOException("Dossier privé inaccessible.");
-        String error = init(context.getApplicationContext(), root.getAbsolutePath());
+        boolean legacy = Build.VERSION.SDK_INT < 30 && root.equals(context.getFilesDir());
+        Context app = context.getApplicationContext();
+        String error = init(app, root.getAbsolutePath(),
+                publicFolder == null ? "" : publicFolder.getAbsolutePath(), legacy);
         if (!error.isEmpty()) throw new IOException(error);
         active = root;
+        if (legacy) {
+            Thread worker = new Thread(() -> saveReceived(app), "Filiroh-Documents");
+            worker.setDaemon(true);
+            worker.start();
+        }
+    }
+
+    // Sur Android 8 à 10, le moteur reçoit dans son espace privé, puis ce
+    // travailleur unique écrit dans le dossier préalablement autorisé.
+    private static void saveReceived(Context app) {
+        String previous = "", saved = "";
+        while (true) {
+            String result = nextSave(previous, saved);
+            if (result.isEmpty()) {
+                Log.e("Filiroh", "File d’enregistrement indisponible.");
+                return;
+            }
+            File source;
+            try {
+                JSONArray job = new JSONArray(result);
+                previous = job.getString(0);
+                source = new File(job.getString(1));
+            } catch (org.json.JSONException invalid) {
+                Log.e("Filiroh", "Demande d’enregistrement incorrecte.");
+                return;
+            }
+            try {
+                saved = Documents.exportLegacy(app, source);
+            } catch (IOException | RuntimeException failure) {
+                // L’erreur reste visible sur le message et l’original est conservé.
+                saved = "";
+            }
+        }
     }
 
     /** Le chiffrement de la clé Iroh est lié au coffre de cette installation. */

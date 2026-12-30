@@ -24,14 +24,17 @@ public final class ReceivedProvider extends ContentProvider {
     private File resolve(Uri uri) throws FileNotFoundException {
         Context context = getContext();
         List<String> path = uri.getPathSegments();
+        boolean shared = path.size() == 2 && "downloads".equals(path.get(0));
+        String name = uri.getLastPathSegment();
         if (context == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())
                 || !(context.getPackageName() + ".received").equals(uri.getAuthority())
-                || path.size() != 1 || path.get(0).contains("/") || path.get(0).contains("\\")
+                || (!shared && path.size() != 1) || name == null || name.contains("/") || name.contains("\\")
                 || uri.getQuery() != null || uri.getFragment() != null) {
             throw new FileNotFoundException("Adresse de partage invalide.");
         }
         try {
-            File source = new File(new File(context.getFilesDir(), "Recus"), path.get(0));
+            File root = shared ? Documents.downloads() : new File(context.getFilesDir(), "Recus");
+            File source = new File(root, name);
             return Documents.received(context, source, false);
         } catch (IOException e) {
             throw new FileNotFoundException("Fichier indisponible.");

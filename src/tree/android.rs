@@ -1,4 +1,4 @@
-//! Transferts dans le stockage privé de l'application Android.
+//! Transferts Android, stockage privé ou répertoire de réception public.
 use anyhow::{Result, ensure};
 use std::{
     ffi::CString,
@@ -35,10 +35,30 @@ pub fn lock(file: &File) -> io::Result<()> {
     // File::try_lock n'est pas implémenté par la bibliothèque standard sur
     // Android. flock libère le verrou à la fermeture du dernier descripteur.
     // SAFETY: le descripteur reste ouvert pendant l'appel.
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        return Err(io::Error::last_os_error());
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok(());
     }
-    Ok(())
+    let error = io::Error::last_os_error();
+    if !matches!(error.raw_os_error(), Some(libc::ENOSYS | libc::EOPNOTSUPP)) {
+        return Err(error);
+    }
+    // Certains volumes FUSE n'implémentent pas flock. Le verrou OFD porte
+    // également sur le descripteur ouvert et survit aux autres fermetures.
+    // SAFETY: les champs entiers nuls désignent toute la plage à partir de 0.
+    let mut range: libc::flock = unsafe { std::mem::zeroed() };
+    range.l_type = libc::F_WRLCK as _;
+    range.l_whence = libc::SEEK_SET as _;
+    // SAFETY: le descripteur et la structure restent valides pendant l'appel.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &range) } == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    if error.kind() == io::ErrorKind::WouldBlock {
+        return Err(error);
+    }
+    Err(io::Error::other(format!(
+        "Verrou de réception indisponible sur ce stockage ({error})."
+    )))
 }
 
 pub fn protect(file: &File, _path: &Path) -> Result<()> {
@@ -108,6 +128,11 @@ pub fn rename_new(src: &Path, dst: &Path) -> io::Result<()> {
         ) {
             return Err(error);
         }
+    }
+    if crate::archives::downloads().is_some_and(|root| dst.starts_with(root)) {
+        return Err(io::Error::other(
+            "Ce stockage ne permet pas de publier sans écraser un fichier existant.",
+        ));
     }
     rename_reserved(src, dst)
 }

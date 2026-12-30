@@ -50,6 +50,48 @@ function checkTimeline() {
   timeline(true);
 }
 
+// Simuler l'enregistrement différé, sans changer l'identifiant du message.
+function checkSavedFiles(mobile) {
+  const log = document.getElementById('log');
+  const m = state.messages.find(m => m.file);
+  const path = 'Téléchargements/Filiroh';
+  const saved = 'Documents du projet (2).zip';
+  const show = () => {
+    timeline();
+    return log.querySelector('.with-file');
+  };
+  const button = (node, action) => node.querySelector('[data-action="' + action + '"]')?.textContent.trim();
+  m.status = 'done';
+  let node = show();
+  if (!mobile) {
+    if (button(node, 'reveal') !== 'Voir dans le dossier' || node.textContent.includes(path))
+      throw Error('Action Windows inattendue');
+    return;
+  }
+  if (button(node, 'save-file') !== 'Enregistrer' || button(node, 'reveal') !== 'Partager')
+    throw Error('Action manquante sur une réception privée');
+  m.saved_as = saved;
+  node = show();
+  if (!node.textContent.includes(path + '/' + saved) || button(node, 'save-file') !== 'Copier ailleurs' ||
+      button(node, 'reveal') !== 'Partager' || node.scrollWidth > node.clientWidth)
+    throw Error('Réception automatique ou doublon incorrect');
+  query = 'projet (2)';
+  if (!show()) throw Error('Copie renommée introuvable');
+  m.saved_as = m.file.name;
+  if (show()) throw Error('Ancien nom conservé dans la recherche');
+  query = '';
+  m.file = { ...m.file, hash: 'tree1:' + m.file.hash, name: 'Été' };
+  m.saved_as = 'Été (1)';
+  node = show();
+  if (button(node, 'reveal') !== 'Copier ailleurs' || button(node, 'save-file') ||
+      !node.textContent.includes(path + '/Été (1)')) throw Error('Dossier automatique incorrect');
+  m.saved_as = '';
+  m.error = 'Enregistrement impossible.';
+  node = show();
+  if (button(node, 'reveal') !== 'Enregistrer le dossier' || node.textContent.includes(path) ||
+      node.querySelector('.failure')?.textContent !== m.error) throw Error('Erreur de sauvegarde masquée');
+}
+
 // Hors chronométrage. La fenêtre contient déjà 2 000 messages, dont un fichier.
 async function checkUpdates(mobile) {
   const original = window.ipc, requests = [], replies = [];
@@ -322,6 +364,7 @@ async function checkUpdates(mobile) {
           assert(results.retained && results.keptProgress);
           await page.evaluate(checkUpdates, android);
           await page.evaluate(checkTimeline);
+          await page.evaluate(checkSavedFiles, android);
         }
         console.log(
           version,

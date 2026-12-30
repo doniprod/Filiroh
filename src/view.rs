@@ -419,9 +419,10 @@ impl Db {
 
     fn room_history(&self, id: &str, limit: usize) -> Result<Vec<Message>> {
         let mut stmt = self.0.prepare_cached(&format!(
-            "SELECT {},NULL,author,name
+            "SELECT {},{},author,name
             FROM room_posts WHERE room=? ORDER BY ts DESC,id DESC LIMIT ?",
-            Message::FIELDS
+            Message::FIELDS,
+            Message::HISTORY_PATH
         ))?;
         Ok(stmt
             .query_map(params![id, limit as i64], |r| {
@@ -568,6 +569,8 @@ impl App {
             } else {
                 db.messages(peer, limit + 1)?
             };
+        #[cfg(target_os = "android")]
+        crate::android_saves::annotate(&db, &mut messages)?;
         drop(db);
         let more = messages.len() > limit;
         messages.truncate(limit);

@@ -57,6 +57,8 @@ impl App {
     }
 
     pub(crate) fn finish_job(&self, token: &str) {
+        #[cfg(target_os = "android")]
+        crate::android::wake_exports();
         let job = self.0.jobs.lock().remove(token);
         if job.is_some_and(|j| j.discard.load(Relaxed))
             && let Some(dir) = self.0.partials.lock().remove(token)

@@ -1,5 +1,7 @@
 //! Moitié Windows d'InteropTest. Lancer `cargo run --release --example interop_android`
 //! puis passer le contenu de target/interop-code.txt à l'instrumentation via -e peer.
+//! Pour les pièces jointes de groupe, ajouter `-- --public` côté Windows
+//! et `-e public yes -e groupFiles yes` côté Android.
 use anyhow::{Context, Result, ensure};
 use filiroh::App;
 use serde_json::{Value, json};
@@ -16,15 +18,24 @@ fn bytes(len: usize, seed: usize) -> Vec<u8> {
         .collect()
 }
 
-async fn state(app: &App, peer: &str) -> Result<Value> {
-    app.command(json!({"cmd":"state", "peer":peer})).await
-}
-
-async fn wait(app: &App, peer: &str, stage: &str, ready: impl Fn(&Value) -> bool) -> Result<Value> {
+async fn wait(
+    app: &App,
+    peer: &str,
+    room: &str,
+    stage: &str,
+    ready: impl Fn(&Value) -> bool,
+) -> Result<Value> {
     println!("Attente — {stage}");
-    let deadline = Instant::now() + Duration::from_secs(if peer.is_empty() { 240 } else { 90 });
+    let deadline = Instant::now()
+        + Duration::from_secs(if peer.is_empty() && room.is_empty() {
+            240
+        } else {
+            90
+        });
     loop {
-        let view = state(app, peer).await?;
+        let view = app
+            .command(json!({"cmd":"state","peer":peer,"room":room}))
+            .await?;
         for m in view["messages"].as_array().context("Historique absent")? {
             ensure!(
                 !matches!(
@@ -51,7 +62,7 @@ async fn wait(app: &App, peer: &str, stage: &str, ready: impl Fn(&Value) -> bool
 async fn invitation(app: &App) -> Result<(String, String)> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        let view = state(app, "").await?;
+        let view = app.command(json!({"cmd":"state"})).await?;
         let me = &view["me"];
         let id = me["id"].as_str().context("ID Windows absent")?;
         let lan = me["lan"].as_str().unwrap_or_default();
@@ -91,7 +102,7 @@ async fn connect(app: &App) -> Result<String> {
     tmp.persist(&path)?;
     println!("Code prêt dans {}", path.display());
     let matches = |c: &Value| c["kind"] == "incoming" && c["name"] == android;
-    let result = wait(app, "", "invitation Android", |v| {
+    let result = wait(app, "", "", "invitation Android", |v| {
         v["contacts"].as_array().unwrap().iter().any(matches)
     })
     .await;
@@ -110,14 +121,14 @@ async fn connect(app: &App) -> Result<String> {
     Ok(peer.to_owned())
 }
 
-fn verify(dir: &Path) -> Result<()> {
+fn verify(dir: &Path, prefix: &str, seed: usize) -> Result<()> {
     ensure!(
-        fs::read(dir.join("Android.bin"))? == bytes(FILE_LEN, 71),
+        fs::read(dir.join(format!("{prefix}Android.bin")))? == bytes(FILE_LEN, seed),
         "Fichier Android différent"
     );
-    let tree = dir.join("Dossier Android");
+    let tree = dir.join(format!("Dossier {prefix}Android"));
     ensure!(
-        fs::read(tree.join("Été/vue 01.bin"))? == bytes(NESTED_LEN, 72),
+        fs::read(tree.join("Été/vue 01.bin"))? == bytes(NESTED_LEN, seed + 1),
         "Fichier imbriqué Android différent"
     );
     ensure!(
@@ -130,15 +141,15 @@ fn verify(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn exchange(app: &App, root: &Path) -> Result<()> {
-    app.command(json!({"cmd":"profile", "name":"Windows (test)", "internet":true}))
-        .await?;
-    let peer = connect(app).await?;
-    let view = wait(app, &peer, "message et deux offres Android", |v| {
+async fn transfer(app: &App, root: &Path, peer: &str, room: &str) -> Result<Value> {
+    let direct = room.is_empty();
+    let (prefix, offset) = if direct { ("", 0) } else { ("Groupe ", 11) };
+    let view = wait(app, peer, room, "deux offres Android", |v| {
         let messages = v["messages"].as_array().unwrap();
-        messages
-            .iter()
-            .any(|m| m["mine"] == false && m["text"] == "Bonjour d’Android 👋")
+        (!direct
+            || messages
+                .iter()
+                .any(|m| m["mine"] == false && m["text"] == "Bonjour d’Android 👋"))
             && messages
                 .iter()
                 .filter(|m| m["mine"] == false && m["status"] == "offered")
@@ -146,18 +157,26 @@ async fn exchange(app: &App, root: &Path) -> Result<()> {
                 == 2
     })
     .await?;
-    let file = root.join("Windows.bin");
-    let tree = root.join("Dossier Windows");
-    fs::write(&file, bytes(FILE_LEN, 21))?;
+    let file = root.join(format!("{prefix}Windows.bin"));
+    let tree = root.join(format!("Dossier {prefix}Windows"));
+    fs::write(&file, bytes(FILE_LEN, 21 + offset))?;
     fs::create_dir_all(tree.join("Été"))?;
     fs::create_dir(tree.join("vide"))?;
     fs::write(tree.join("zéro.txt"), [])?;
-    fs::write(tree.join("Été/vue 01.bin"), bytes(NESTED_LEN, 22))?;
-    app.command(json!({"cmd":"send", "peer":peer, "text":"Bonjour de Windows 👋"}))
-        .await?;
-    app.command(json!({"cmd":"offer", "peer":peer, "paths":[file,tree]}))
-        .await?;
-    for name in ["Android.bin", "Dossier Android"] {
+    fs::write(tree.join("Été/vue 01.bin"), bytes(NESTED_LEN, 22 + offset))?;
+    if direct {
+        app.command(json!({"cmd":"send", "peer":peer, "text":"Bonjour de Windows 👋"}))
+            .await?;
+        app.command(json!({"cmd":"offer", "peer":peer, "paths":[file,tree]}))
+            .await?;
+    } else {
+        app.command(json!({"cmd":"room_send", "room":room, "paths":[file,tree]}))
+            .await?;
+    }
+    for name in [
+        format!("{prefix}Android.bin"),
+        format!("Dossier {prefix}Android"),
+    ] {
         let offer = view["messages"]
             .as_array()
             .unwrap()
@@ -170,21 +189,31 @@ async fn exchange(app: &App, root: &Path) -> Result<()> {
                 .is_some_and(|n| n <= 1_048_576),
             "Offre de test trop volumineuse"
         );
-        app.command(json!({"cmd":"download", "peer":peer, "id":offer["id"]}))
+        let cmd = if direct { "download" } else { "room_download" };
+        app.command(json!({"cmd":cmd, "peer":peer, "room":room, "id":offer["id"]}))
             .await?;
     }
-    let done = wait(app, &peer, "deux réceptions et deux accusés", |v| {
+    let done = wait(app, peer, room, "deux réceptions Android", |v| {
         let messages = v["messages"].as_array().unwrap();
-        [false, true].into_iter().all(|mine| {
+        let count = |mine: bool| {
             messages
                 .iter()
                 .filter(|m| m["mine"] == mine && m["status"] == "done")
                 .count()
-                == 2
-        })
+        };
+        // En groupe, une offre reste active pour les autres lecteurs.
+        count(false) == 2 && (!direct || count(true) == 2)
     })
     .await?;
-    verify(&root.join("Recus"))?;
+    verify(&root.join("Recus"), prefix, 71 + offset)?;
+    Ok(done)
+}
+
+async fn exchange(app: &App, root: &Path) -> Result<()> {
+    app.command(json!({"cmd":"profile", "name":"Windows (test)", "internet":true}))
+        .await?;
+    let peer = connect(app).await?;
+    let done = transfer(app, root, &peer, "").await?;
     let contact = done["contacts"]
         .as_array()
         .unwrap()
@@ -198,34 +227,44 @@ async fn exchange(app: &App, root: &Path) -> Result<()> {
     let room = app
         .command(json!({"cmd":"room_create","name":"Essai Android","members":[peer]}))
         .await?;
-    let deadline = Instant::now() + Duration::from_secs(90);
-    println!("Attente — réponse Android dans la discussion");
-    loop {
-        let view = app.command(json!({"cmd":"state","room":room})).await?;
-        if view["messages"]
-            .as_array()
-            .context("Discussion absente")?
-            .iter()
-            .any(|m| m["mine"] == false && m["text"] == "Discussion depuis Android")
-        {
-            break;
-        }
-        ensure!(Instant::now() < deadline, "Discussion — délai dépassé");
-        sleep(Duration::from_millis(150)).await;
-    }
+    let room = room.as_str().context("Discussion absente")?;
+    wait(
+        app,
+        "",
+        room,
+        "réponse Android dans la discussion",
+        |view| {
+            view["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["mine"] == false && m["text"] == "Discussion depuis Android")
+        },
+    )
+    .await?;
     app.command(json!({"cmd":"room_send","room":room,"text":"Discussion depuis Windows"}))
         .await?;
+    if std::env::args().skip(1).any(|arg| arg == "--public") {
+        transfer(app, root, "", room).await?;
+        println!("Fichier et dossier Android vérifiés dans la discussion.");
+    }
     app.command(json!({"cmd":"send", "peer":peer, "text":"Windows OK"}))
         .await?;
-    wait(app, &peer, "vérification des octets sur Android", |v| {
-        let messages = v["messages"].as_array().unwrap();
-        messages
-            .iter()
-            .any(|m| m["mine"] == false && m["text"] == "Android OK")
-            && messages
+    wait(
+        app,
+        &peer,
+        "",
+        "vérification des octets sur Android",
+        |v| {
+            let messages = v["messages"].as_array().unwrap();
+            messages
                 .iter()
-                .any(|m| m["mine"] == true && m["text"] == "Windows OK" && m["status"] == "sent")
-    })
+                .any(|m| m["mine"] == false && m["text"] == "Android OK")
+                && messages.iter().any(|m| {
+                    m["mine"] == true && m["text"] == "Windows OK" && m["status"] == "sent"
+                })
+        },
+    )
     .await?;
     // Laisser parvenir le dernier accusé avant de fermer l'endpoint.
     sleep(Duration::from_millis(500)).await;

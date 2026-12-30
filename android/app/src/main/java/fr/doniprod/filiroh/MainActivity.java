@@ -37,7 +37,9 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://filiroh.invalid";
     private static final int PICK = 42;
+    private static final int GRANT_DOWNLOADS = 44;
     private static final String EXPORT_NAME = "filiroh.export.name";
+    private static final String EXPORT_PUBLIC = "filiroh.export.public";
     private static final ExecutorService COMMANDS = Executors.newSingleThreadExecutor();
     private static final ExecutorService COPIES = Executors.newSingleThreadExecutor();
     private static final ExecutorService UPDATES = Executors.newSingleThreadExecutor();
@@ -56,7 +58,8 @@ public final class MainActivity extends Activity {
         String name = saved == null ? null : saved.getString(EXPORT_NAME);
         if (name != null && !name.isEmpty() && name.equals(new File(name).getName())
                 && !".".equals(name) && !"..".equals(name)) {
-            exporting = new File(new File(getFilesDir(), "Recus"), name);
+            File folder = saved.getBoolean(EXPORT_PUBLIC) ? Documents.downloads() : new File(getFilesDir(), "Recus");
+            exporting = new File(folder, name);
         }
         FrameLayout screen = new FrameLayout(this);
         screen.setBackgroundColor(Color.rgb(16, 87, 80));
@@ -165,7 +168,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        if (exporting != null) state.putString(EXPORT_NAME, exporting.getName());
+        if (exporting != null) {
+            state.putString(EXPORT_NAME, exporting.getName());
+            state.putBoolean(EXPORT_PUBLIC, Documents.isPublic(exporting));
+        }
     }
 
     @Override public void onDestroy() {
@@ -221,6 +227,12 @@ public final class MainActivity extends Activity {
     private void handle(JSONObject request) throws Exception {
         String cmd = request.getString("cmd");
         switch (cmd) {
+            case "download": case "room_download":
+                if (Build.VERSION.SDK_INT < 30 && Documents.savedDownloads(this) == null) {
+                    requestDownloads(request);
+                    return;
+                }
+                break;
             case "check_updates": case "download_update":
                 // L’attente de GitHub ne doit bloquer ni la messagerie ni les sélections.
                 UPDATES.execute(() -> {
@@ -287,8 +299,29 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void requestDownloads(JSONObject request) {
+        runOnUiThread(() -> {
+            if (page == null || isFinishing()) return;
+            if (pending != null || exporting != null) {
+                error(request, new IOException("Une sélection est déjà en cours."));
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Autoriser l’enregistrement automatique")
+                    .setMessage("Dans Téléchargements, créez ou sélectionnez Filiroh, puis autorisez l’accès. Ce choix sera conservé pour les prochaines réceptions.")
+                    .setPositiveButton("Choisir le dossier", (dialog, which) -> {
+                        pending = request;
+                        try { startActivityForResult(Documents.chooseDownloads(), GRANT_DOWNLOADS); }
+                        catch (Exception failure) { pending = null; error(request, failure); }
+                    })
+                    .setNegativeButton("Annuler", (dialog, which) -> reply(request, "[null,null]"))
+                    .setOnCancelListener(dialog -> reply(request, "[null,null]"))
+                    .show();
+        });
+    }
+
     private void saveFile(JSONObject request, File source) {
-        if (Build.VERSION.SDK_INT < 29) {
+        if (Build.VERSION.SDK_INT < 29 || Documents.isPublic(source)) {
             choose(request, source);
             return;
         }
@@ -369,6 +402,28 @@ public final class MainActivity extends Activity {
         super.onActivityResult(code, result, data);
         if (code == UpdateInstaller.ACCESS) {
             installer.afterSettings();
+            return;
+        }
+        if (code == GRANT_DOWNLOADS) {
+            JSONObject transfer = pending;
+            pending = null;
+            if (result != RESULT_OK || data == null) {
+                if (transfer != null) reply(transfer, "[null,null]");
+                return;
+            }
+            COPIES.execute(() -> {
+                try {
+                    Documents.allowDownloads(this, data);
+                    if (transfer != null) {
+                        COMMANDS.execute(() -> reply(transfer, Bridge.command(transfer.toString())));
+                    } else {
+                        runOnUiThread(() -> Toast.makeText(this, "Dossier autorisé. Relancez la réception.", Toast.LENGTH_LONG).show());
+                    }
+                } catch (Exception e) {
+                    if (transfer != null) error(transfer, e);
+                    else runOnUiThread(() -> Toast.makeText(this, message(e), Toast.LENGTH_LONG).show());
+                }
+            });
             return;
         }
         if (code != PICK || (pending == null && exporting == null)) return;

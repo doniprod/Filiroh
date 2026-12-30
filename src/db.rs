@@ -139,6 +139,9 @@ pub struct Message {
     pub text: String,
     pub file: Option<Meta>,
     pub status: String,
+    #[cfg(target_os = "android")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved_as: Option<String>,
     pub error: String,
     pub progress: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -158,8 +161,13 @@ pub struct Message {
 }
 
 impl Message {
-    // Projection commune aux historiques et aux transferts. Les requêtes
-    // d’affichage remplacent le chemin (colonne 10) par NULL.
+    // Le chemin reste privé. Sur Android le nom final permet de retrouver
+    // une réception renommée automatiquement à cause d'un doublon.
+    #[cfg(target_os = "android")]
+    pub(crate) const HISTORY_PATH: &'static str =
+        "CASE WHEN mine=0 AND status='done' THEN path END";
+    #[cfg(not(target_os = "android"))]
+    pub(crate) const HISTORY_PATH: &'static str = "NULL";
     pub(crate) const FIELDS: &'static str = "id,mine,ts,text,filename,size,hash,status,error,token";
     pub fn from_row(r: &Row<'_>) -> rusqlite::Result<Self> {
         let file = match r.get::<_, Option<String>>(4)? {
@@ -170,6 +178,7 @@ impl Message {
                 hash: r.get(6)?,
             }),
         };
+        let path = r.get::<_, Option<String>>(10)?.map(PathBuf::from);
         Ok(Self {
             id: r.get(0)?,
             mine: r.get(1)?,
@@ -184,7 +193,15 @@ impl Message {
             streams: None,
             author: None,
             name: None,
-            path: r.get::<_, Option<String>>(10)?.map(PathBuf::from),
+            #[cfg(target_os = "android")]
+            saved_as: path.as_deref().and_then(|path| {
+                let downloads = crate::archives::downloads()?;
+                if path.parent()? != downloads {
+                    return None;
+                }
+                Some(path.file_name()?.to_str()?.to_owned())
+            }),
+            path,
             token: r.get(9)?,
         })
     }
@@ -250,8 +267,9 @@ impl Db {
             return Ok(Vec::new());
         }
         let mut stmt = self.0.prepare_cached(&format!(
-            "SELECT {},NULL FROM messages WHERE peer=? ORDER BY rowid DESC LIMIT ?",
-            Message::FIELDS
+            "SELECT {},{} FROM messages WHERE peer=? ORDER BY rowid DESC LIMIT ?",
+            Message::FIELDS,
+            Message::HISTORY_PATH
         ))?;
         Ok(stmt
             .query_map(params![peer, limit as i64], Message::from_row)?

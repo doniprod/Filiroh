@@ -1,6 +1,6 @@
 [package]
 name = "filiroh"
-version = "0.6.7"
+version = "0.6.8"
 edition = "2024"
 description = "Messagerie et partage de fichiers entre amis via Iroh"
 default-run = "filiroh"

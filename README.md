@@ -10,9 +10,9 @@ Messagerie privée et partage de fichiers entre amis, individuellement ou par gr
 
 ## Utilisation
 
-Si vous utilisez déjà la 0.6.5 ou la 0.6.6, ouvrez **Mon profil → À propos → Vérifier sur GitHub** et choisissez **Télécharger**, puis **Installer…**. Pour une première installation, téléchargez le ZIP Windows ou l’APK Android depuis les [versions de Filiroh sur GitHub](https://github.com/doniprod/Filiroh/releases/latest).
+Si vous utilisez déjà une version 0.6.5 à 0.6.7, ouvrez **Mon profil → À propos → Vérifier sur GitHub** et choisissez **Télécharger**, puis **Installer…**. Pour une première installation, téléchargez le ZIP Windows ou l’APK Android depuis les [versions de Filiroh sur GitHub](https://github.com/doniprod/Filiroh/releases/latest).
 
-Sous Windows x64, extrayez le ZIP dans un dossier accessible en écriture. Filiroh fonctionne sans installation avec WebView2 Runtime. Le runtime C de Visual Studio est lié statiquement. L’exécutable Windows 0.6.7 ne porte pas de signature Authenticode. Fermez la version précédente puis choisissez un seul mode de lancement.
+Sous Windows x64, extrayez le ZIP dans un dossier accessible en écriture. Filiroh fonctionne sans installation avec WebView2 Runtime. Le runtime C de Visual Studio est lié statiquement. L’exécutable Windows 0.6.8 ne porte pas de signature Authenticode. Fermez la version précédente puis choisissez un seul mode de lancement.
 
 - **Filiroh.exe** retrouve le profil habituel dans `%LOCALAPPDATA%\Filiroh`.
 - **Filiroh-Portable.cmd** utilise un profil distinct dans le sous-dossier `Profil`, y compris les préférences et, par défaut, les fichiers reçus dans `Profil\Reçus`. La protection Windows de la clé privée lie le profil au compte Windows de ce PC. Pour mettre à jour le mode portable manuellement, remplacez les fichiers du programme au même emplacement et conservez `Profil`. Partagez uniquement le ZIP d’origine.
@@ -21,11 +21,11 @@ Sous Android, installez l’APK sur le téléphone. Pour l’associer à votre P
 
 Si une ancienne version Android a enregistré une copie vide, retrouvez la pièce jointe marquée **Reçu** dans Filiroh après la mise à jour. Touchez de nouveau **Enregistrer** et choisissez **Téléchargements / Filiroh** sur Android 10 ou plus récent. La copie vide précédente reste inchangée.
 
-Les versions Android et Windows 0.6.7 échangent entre elles et avec les versions 0.6.2 à 0.6.6. Deux téléphones peuvent aussi se joindre directement, sans lancer Filiroh sur un PC. Pour chaque dossier envoyé, Filiroh peut réutiliser jusqu’à 4 Mio de petits fichiers déjà vérifiés. Les discussions longues actualisent uniquement la partie de l’historique qui a changé. En arrière-plan, Android suspend les actualisations de l’interface et Windows suit uniquement les non-lus.
+Les versions Android et Windows 0.6.8 échangent entre elles et avec les versions 0.6.2 à 0.6.7. Deux téléphones peuvent aussi se joindre directement, sans lancer Filiroh sur un PC. Pour chaque dossier envoyé, Filiroh peut réutiliser jusqu’à 4 Mio de petits fichiers déjà vérifiés. Les discussions longues actualisent uniquement la partie de l’historique qui a changé. En arrière-plan, Android suspend les actualisations de l’interface et Windows suit uniquement les non-lus.
 
 Dans le mode réseau local, Android privilégie le Wi-Fi si une autre interface dispose du même préfixe réseau. Les deux versions reportent la prise en compte des interfaces supplémentaires pendant un transfert lorsque les interfaces précédentes restent disponibles. La disparition d’une adresse peut interrompre le transfert. Utilisez **Reprendre** après reconnexion.
 
-La version 0.6.2 accélère la préparation des fichiers et des dossiers et réduit l’attente au démarrage des transferts sur le réseau local et via Internet. Pour profiter de toutes les optimisations, mettez à jour les deux PC. Les échanges de dossiers restent compatibles avec les versions 0.6.0 et 0.6.1. La réception conserve une seule copie des fichiers. Les anciennes offres ZIP restent disponibles comme fichiers ordinaires.
+La version 0.6.2 accélère la préparation des fichiers et des dossiers et réduit l’attente au démarrage des transferts sur le réseau local et via Internet. Pour profiter de toutes les optimisations, mettez à jour les deux PC. Les échanges de dossiers restent compatibles avec les versions 0.6.0 et 0.6.1. Sous Windows, la réception conserve une seule copie des fichiers. Les anciennes offres ZIP restent disponibles comme fichiers ordinaires.
 
 Les [mesures de débit](PERFORMANCES.md) distinguent la connexion directe sur un même PC, la simulation d’une liaison distante et un relais public Iroh. La vitesse dépend notamment du Wi-Fi, du débit montant de l’expéditeur et du recours éventuel à un relais.
 
@@ -41,14 +41,14 @@ Au démarrage, la recherche fonctionne en arrière-plan. Sans connexion, vous po
 2. Terminez ou suspendez les transferts de fichiers, puis cliquez sur **Installer…**. Le paquet est vérifié une seconde fois avant installation.
 3. **Windows** remplace les quatre fichiers du programme après confirmation et redémarre avec le même profil. **Android** peut demander d’autoriser Filiroh à installer des applications. Revenez dans Filiroh après cette autorisation et confirmez la mise à jour dans la fenêtre du système. Rouvrez l’application si nécessaire.
 
-Depuis la 0.6.5, vous pouvez passer à la 0.6.7 directement avec ces boutons. La version 0.6.4 ouvre encore la page GitHub. Installez la 0.6.7 une première fois manuellement pour accéder à ces commandes. En cas d’échec de la vérification d’intégrité, relancez la recherche avant de retenter le téléchargement.
+Depuis la 0.6.5, vous pouvez passer à la 0.6.8 directement avec ces boutons. La version 0.6.4 ouvre encore la page GitHub. Installez la 0.6.8 une première fois manuellement pour accéder à ces commandes. En cas d’échec de la vérification d’intégrité, relancez la recherche avant de retenter le téléchargement.
 
 ### Fichiers, dossiers et préférences
 
 - Déposez jusqu’à 32 fichiers ou dossiers ensemble sur la zone d’écriture et vérifiez les destinataires. Le trombone ouvre le sélecteur de fichiers. Le bouton dossier à côté permet de choisir des dossiers.
 - Chaque dossier arrive comme un dossier complet, sous-dossiers vides et fichiers masqués inclus. Gardez les originaux intacts pendant le partage. Les liens et jonctions sont refusés. À la réception, prévoyez la place des fichiers et une marge pour l’index, les métadonnées et les blocs alloués par le système de fichiers. Aucun dossier existant n’est fusionné ou remplacé.
 - Dans **Mon profil**, utilisez **Ajouter une photo** ou **Retirer**, puis **Enregistrer**. Les formats JPEG, PNG et WebP sont acceptés jusqu’à 20 Mio et 40 mégapixels. Les amis et les membres admis des discussions reçoivent la miniature lors de la synchronisation avec l’auteur. **À propos** indique la version et les raccourcis.
-- Sous Windows, la flèche de téléchargement près du nom de la conversation règle son dossier de réception. **Mon profil** permet de choisir le dossier par défaut. Les téléchargements en cours ou en pause conservent leur destination initiale. Sous Android, choisissez **Enregistrer** ou **Enregistrer le dossier** après réception pour conserver une copie hors de Filiroh.
+- Sous Windows, la flèche de téléchargement près du nom de la conversation règle son dossier de réception. **Mon profil** permet de choisir le dossier par défaut. Les téléchargements en cours ou en pause conservent leur destination initiale. Sur Android, touchez **Accepter**. Filiroh range les nouveaux fichiers et dossiers dans **Téléchargements/Filiroh**, en privé comme en groupe. Android 11 et les versions plus récentes permettent d’écrire directement dans ce dossier. Sur Android 8 à 10, autorisez ce dossier une fois et prévoyez la place pour une copie supplémentaire.
 - Suivez les débits d’envoi et de réception sur les pièces jointes, dans le filtre **Fichiers** et sous **Envois du groupe**. Une mesure peut être trop courte pour être affichée.
 - Ouvrez **Mon profil → Thème** pour prévisualiser cinq thèmes clairs et cinq sombres. **Appliquer** mémorise la palette sur ce PC pour le profil ouvert.
 
@@ -123,7 +123,7 @@ cargo test --release --locked -- --include-ignored
 python Livrer.py
 ```
 
-Le script `Livrer.py` produit localement l’application `dist/Filiroh-0.6.7/Filiroh.exe`, son lanceur `Filiroh-Portable.cmd`, les archives `dist/Filiroh-Windows-x64.zip` et `dist/Filiroh-sources.zip` et leurs empreintes dans `dist/SHA256.txt`. Le ZIP Windows inclut uniquement le programme, le lanceur, le guide et les notices.
+Le script `Livrer.py` produit localement l’application `dist/Filiroh-0.6.8/Filiroh.exe`, son lanceur `Filiroh-Portable.cmd`, les archives `dist/Filiroh-Windows-x64.zip` et `dist/Filiroh-sources.zip` et leurs empreintes dans `dist/SHA256.txt`. Le ZIP Windows inclut uniquement le programme, le lanceur, le guide et les notices.
 
 Le test d’interface `node examples/maj.cjs` utilise Playwright et Chromium avec des réponses simulées. Les tests Rust vérifient le filtrage par plateforme, les numéros de version et le mode local. L’option `--include-ignored` ajoute une requête réelle au dépôt public.
 

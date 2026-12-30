@@ -5,6 +5,7 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.UriPermission;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -38,6 +39,12 @@ import java.util.regex.Pattern;
 final class Documents {
     private static final long MIB = 1024L * 1024;
     private static final long PHOTO_LIMIT = 20 * MIB;
+    private static final String STORAGE = "com.android.externalstorage.documents";
+    private static final String DOWNLOAD_PROVIDER = "com.android.providers.downloads.documents";
+    private static final String DOWNLOAD_ID = "primary:" + Environment.DIRECTORY_DOWNLOADS;
+    private static final String FILIROH_ID = DOWNLOAD_ID + "/Filiroh";
+    private static final int READ_WRITE = Intent.FLAG_GRANT_READ_URI_PERMISSION
+            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
     private static final int MAX_ENTRIES = 100_000, MAX_DEPTH = 64;
     private static final Pattern UNSAFE = Pattern.compile(
             "[\\p{Cc}/\\\\:*?\"<>|\\x{061C}\\x{200E}\\x{200F}\\x{2028}-\\x{202E}\\x{2066}-\\x{2069}]");
@@ -271,9 +278,117 @@ final class Documents {
         return type == null ? "application/octet-stream" : type;
     }
 
+    @SuppressWarnings("deprecation")
+    static File downloads() {
+        return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Filiroh");
+    }
+
+    static boolean isPublic(File source) {
+        return downloads().equals(source.getParentFile());
+    }
+
+    // Android 8 à 10. Seuls les deux fournisseurs locaux du système peuvent
+    // identifier le dossier public. Un simple nom d'affichage ne suffit pas.
+    private static String downloadId(Uri tree) {
+        if (!ContentResolver.SCHEME_CONTENT.equals(tree.getScheme())
+                || !DocumentsContract.isTreeUri(tree) || tree.getPathSegments().size() != 2) return "";
+        String id = DocumentsContract.getTreeDocumentId(tree);
+        if (STORAGE.equals(tree.getAuthority())) return id;
+        if (DOWNLOAD_PROVIDER.equals(tree.getAuthority())) {
+            if ("downloads".equals(id) || id.equals("raw:" + downloads().getParent())) return DOWNLOAD_ID;
+            if (id.equals("raw:" + downloads().getPath())) return FILIROH_ID;
+        }
+        return "";
+    }
+
+    static Uri savedDownloads(Context context) {
+        Uri parent = null;
+        for (UriPermission grant : context.getContentResolver().getPersistedUriPermissions()) {
+            if (!grant.isReadPermission() || !grant.isWritePermission()) continue;
+            String id = downloadId(grant.getUri());
+            if (FILIROH_ID.equals(id)) return grant.getUri();
+            if (DOWNLOAD_ID.equals(id)) parent = grant.getUri();
+        }
+        return parent;
+    }
+
+    static Intent chooseDownloads() {
+        return new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(READ_WRITE | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+                .putExtra(DocumentsContract.EXTRA_INITIAL_URI,
+                        DocumentsContract.buildDocumentUri(STORAGE, FILIROH_ID));
+    }
+
+    static void allowDownloads(Context context, Intent data) throws IOException {
+        Uri tree = resultUri(data);
+        if ((data.getFlags() & READ_WRITE) != READ_WRITE) {
+            throw new IOException("Autorisez la lecture et l’écriture dans Téléchargements / Filiroh.");
+        }
+        Documents exporter = new Documents(context, context.getFilesDir());
+        try {
+            exporter.downloadFolder(tree);
+            exporter.resolver.takePersistableUriPermission(tree, READ_WRITE);
+        } catch (SecurityException e) {
+            throw new IOException("Accès durable refusé. Sélectionnez Téléchargements / Filiroh.", e);
+        }
+    }
+
+    private Uri downloadFolder(Uri tree) throws IOException {
+        String id = downloadId(tree);
+        if (FILIROH_ID.equals(id)) {
+            Uri folder = root(tree);
+            try (Cursor c = query(folder, Document.COLUMN_MIME_TYPE)) {
+                if (c.moveToFirst() && Document.MIME_TYPE_DIR.equals(c.getString(0))) return folder;
+            }
+            throw new IOException("Téléchargements / Filiroh est introuvable. Autorisez à nouveau ce dossier.");
+        }
+        if (!DOWNLOAD_ID.equals(id)) {
+            throw new IOException("Choisissez Téléchargements / Filiroh ou Téléchargements dans le stockage interne.");
+        }
+        Uri parent = root(tree);
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(parent));
+        try (Cursor c = query(children, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE,
+                Document.COLUMN_DOCUMENT_ID)) {
+            while (c.moveToNext()) {
+                if (!"Filiroh".equalsIgnoreCase(c.getString(0))) continue;
+                if (!Document.MIME_TYPE_DIR.equals(c.getString(1))) {
+                    throw new IOException("Un fichier nommé Filiroh empêche la création du dossier.");
+                }
+                return DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(2));
+            }
+        }
+        Uri folder = DocumentsContract.createDocument(resolver, parent, Document.MIME_TYPE_DIR, "Filiroh");
+        if (folder == null || !"Filiroh".equals(displayName(folder))) {
+            throw new IOException("Impossible de créer Téléchargements / Filiroh.");
+        }
+        return folder;
+    }
+
+    private String displayName(Uri uri) throws IOException {
+        try (Cursor c = query(uri, Document.COLUMN_DISPLAY_NAME)) {
+            if (c.moveToFirst() && !c.isNull(0) && !c.getString(0).isEmpty()) return c.getString(0);
+        }
+        throw new IOException("Nom du fichier enregistré indisponible.");
+    }
+
+    static String exportLegacy(Context context, File source) throws IOException {
+        Uri tree = savedDownloads(context);
+        if (tree == null) throw new IOException("Autorisez le dossier Téléchargements / Filiroh.");
+        if (isPublic(source)) throw new IOException("Cet élément est déjà dans Téléchargements / Filiroh.");
+        File local = received(context, source, source.isDirectory());
+        Documents exporter = new Documents(context, context.getFilesDir());
+        try {
+            Uri destination = exporter.downloadFolder(tree);
+            return exporter.displayName(exporter.writeUnique(local, destination));
+        } catch (SecurityException e) {
+            throw new IOException("Autorisez à nouveau le dossier Téléchargements / Filiroh.", e);
+        }
+    }
+
     // Le moteur ne publie que des fichiers ou dossiers de premier niveau.
     static File received(Context context, File source, boolean folder) throws IOException {
-        File root = new File(context.getFilesDir(), "Recus");
+        File root = isPublic(source) ? downloads() : new File(context.getFilesDir(), "Recus");
         // Android peut désigner les mêmes données par /data/data et /data/user/0.
         // Comparer les deux parents résolus, puis ouvrir depuis notre propre racine.
         File parent = source.getParentFile();
@@ -292,8 +407,10 @@ final class Documents {
 
     static Intent shareFile(Context context, File source) throws IOException {
         File file = received(context, source, false);
-        Uri uri = new Uri.Builder().scheme(ContentResolver.SCHEME_CONTENT)
-                .authority(context.getPackageName() + ".received").appendPath(file.getName()).build();
+        Uri.Builder address = new Uri.Builder().scheme(ContentResolver.SCHEME_CONTENT)
+                .authority(context.getPackageName() + ".received");
+        if (isPublic(file)) address.appendPath("downloads");
+        Uri uri = address.appendPath(file.getName()).build();
         Intent send = new Intent(Intent.ACTION_SEND).setType(mime(file.getName()))
                 .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         send.setClipData(ClipData.newRawUri(file.getName(), uri));
@@ -338,29 +455,51 @@ final class Documents {
     static void exportTree(Context context, File source, Uri targetTree) throws IOException {
         File folder = received(context, source, true);
         Uri target = root(targetTree);
-        Documents exporter = new Documents(context, context.getFilesDir());
-        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
-                targetTree, DocumentsContract.getTreeDocumentId(targetTree));
+        if (isPublic(folder)) {
+            String id = DocumentsContract.getTreeDocumentId(targetTree);
+            File selected = null;
+            if (STORAGE.equals(targetTree.getAuthority()) && id.startsWith("primary:")) {
+                selected = new File(downloads().getParentFile().getParentFile(), id.substring("primary:".length()));
+            } else if (DOWNLOAD_PROVIDER.equals(targetTree.getAuthority())) {
+                if (id.startsWith("raw:")) selected = new File(id.substring(4));
+                else if (!"downloads".equals(id)) {
+                    throw new IOException("Sélectionnez la destination depuis le stockage interne.");
+                }
+            }
+            if (selected != null && (selected.getCanonicalPath() + "/").toLowerCase(Locale.ROOT)
+                    .startsWith((folder.getCanonicalPath() + "/").toLowerCase(Locale.ROOT))) {
+                throw new IOException("Choisissez une destination en dehors du dossier reçu.");
+            }
+        }
+        new Documents(context, context.getFilesDir()).writeUnique(folder, target);
+    }
+
+    private Uri writeUnique(File source, Uri target) throws IOException {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(target, DocumentsContract.getDocumentId(target));
         Set<String> existing = new HashSet<>();
-        try (Cursor c = exporter.query(children, Document.COLUMN_DISPLAY_NAME)) {
+        try (Cursor c = query(children, Document.COLUMN_DISPLAY_NAME)) {
             while (c.moveToNext()) {
                 if (!c.isNull(0)) existing.add(c.getString(0).toLowerCase(Locale.ROOT));
             }
         }
-        String label = folder.getName();
+        String original = source.getName();
+        int dot = source.isFile() ? original.lastIndexOf('.') : -1;
+        String stem = dot > 0 ? original.substring(0, dot) : original;
+        String extension = dot > 0 ? original.substring(dot) : "";
+        String label = original;
         for (int i = 1; existing.contains(label.toLowerCase(Locale.ROOT)); i++) {
-            label = folder.getName() + " (" + i + ")";
+            label = stem + " (" + i + ")" + extension;
         }
         try {
-            exporter.writeTree(folder, target, label, 0);
+            return writeTree(source, target, label, 0);
         } catch (IOException e) {
             // Aucun effacement récursif dans une destination gérée par un tiers.
             throw new IOException("Export interrompu. Vérifiez la copie de « " + label
-                    + " ». Le dossier reçu reste dans Filiroh.", e);
+                    + " ». L’original est conservé.", e);
         }
     }
 
-    private void writeTree(File source, Uri parent, String label, int depth) throws IOException {
+    private Uri writeTree(File source, Uri parent, String label, int depth) throws IOException {
         if (depth > MAX_DEPTH || ++entries > MAX_ENTRIES + 1 || Files.isSymbolicLink(source.toPath())) {
             throw new IOException("Arborescence de réception incorrecte.");
         }
@@ -376,6 +515,7 @@ final class Documents {
         } else {
             writeFile(source, created);
         }
+        return created;
     }
 
     private OutputStream openDestination(Uri destination) throws IOException {
