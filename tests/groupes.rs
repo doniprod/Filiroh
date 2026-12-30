@@ -186,7 +186,7 @@ async fn nested_groups_send_once_per_friend_and_track_independent_receipts() -> 
     })
     .await?;
     for name in ["Benoît", "Chloé"] {
-        let dir = root.join(name).join("reçus");
+        let dir = root.join(name).join("reçus").join("Alice");
         assert!(fs::read(dir.join(SHARED))? == bytes);
         if name == "Benoît" {
             assert!(!dir.join(OPTIONAL).exists());

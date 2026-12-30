@@ -182,6 +182,61 @@ async fn profiles(root: &Path) -> Result<(Person, Person, Person)> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn homonymous_senders_keep_separate_folders_when_creator_relays() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let a = Person::open(root, "Camille").await?;
+    let b = Person::open(root, "Second PC").await?;
+    let c = Person::open(root, "Chloé").await?;
+    b.app
+        .command(json!({"cmd":"profile","name":"Camille","internet":false}))
+        .await?;
+    tokio::try_join!(a.connect(&b), a.connect(&c))?;
+    let room = a
+        .app
+        .command(json!({"cmd":"room_create","name":"Atelier","members":[b.id,c.id]}))
+        .await?;
+    let r = room.as_str().unwrap();
+    tokio::try_join!(b.accept(r), c.accept(r))?;
+    c.wait_direct(r, &b, &a.id, "direct").await?;
+
+    let first = root.join("Camille/plan.txt");
+    let second = root.join("Second PC/plan.txt");
+    fs::write(&first, b"Premier plan")?;
+    fs::write(&second, b"Autre plan")?;
+    let first_id = a.offer_to(r, &c, &first).await?;
+    c.download(r, &first_id, b"Premier plan").await?;
+    let second_id = b.offer_to(r, &c, &second).await?;
+    a.wait(r, "offre disponible chez le relais", |s| {
+        s["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["id"] == second_id && m["status"] == "offered")
+    })
+    .await?;
+
+    // Dans le seul profil temporaire de Chloé, simuler une admission 0.3.
+    // Sans accès direct aux autres invités, elle passe par la créatrice.
+    let db = rusqlite::Connection::open(root.join("Chloé/filiroh.sqlite3"))?;
+    assert_eq!(
+        db.execute(
+            "UPDATE room_members SET epoch='' WHERE room=? AND peer=?",
+            [r, c.id.as_str()]
+        )?,
+        1
+    );
+    drop(db);
+    assert_eq!(c.view(r).await?["rooms"][0]["mesh"], false);
+    c.download(r, &second_id, b"Autre plan").await?;
+    let inbox = root.join("Chloé/reçus");
+    assert_eq!(fs::read(inbox.join("Camille/plan.txt"))?, b"Premier plan");
+    assert_eq!(fs::read(inbox.join("Camille (2)/plan.txt"))?, b"Autre plan");
+    tokio::join!(a.app.shutdown(), b.app.shutdown(), c.app.shutdown());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn common_thread_and_member_file_with_creator_online() -> Result<()> {
     let dir = tempdir()?;
     let root = dir.path();
@@ -257,14 +312,19 @@ async fn common_thread_and_member_file_with_creator_online() -> Result<()> {
     assert_eq!(file["author"], b.id);
     assert_eq!(file["file"]["name"], "Tracé été.bin");
     assert!(file.get("path").is_none());
-    assert!(!root.join("Chloé/reçus/Tracé été.bin").exists());
+    assert!(!root.join("Chloé/reçus/Benoît/Tracé été.bin").exists());
     c.download(r, &file["id"], &content).await?;
-    assert!(!root.join("Alice/reçus/Tracé été.bin").exists());
+    // Chloé a pour seul contact Alice, la créatrice qui peut relayer le
+    // transfert. Le dossier doit porter le nom de Benoît, auteur du fichier.
+    assert!(root.join("Chloé/reçus/Benoît/Tracé été.bin").is_file());
+    assert!(!root.join("Chloé/reçus/Alice/Tracé été.bin").exists());
+    assert!(!root.join("Alice/reçus/Benoît/Tracé été.bin").exists());
     a.wait(r, "offre chez le créateur", |s| {
         s["messages"][3]["status"] == "offered"
     })
     .await?;
     a.download(r, &file["id"], &content).await?;
+    assert!(root.join("Alice/reçus/Benoît/Tracé été.bin").is_file());
 
     // Une annulation de l'auteur parvient aux deux autres participants.
     b.app
@@ -399,7 +459,7 @@ async fn invitation_boundary_host_restart_and_removal() -> Result<()> {
     })
     .await?;
     b.download(r, file, b"Nord").await?;
-    assert!(!root.join("Chloé/reçus/plan.txt").exists());
+    assert!(!root.join("Chloé/reçus/Alice/plan.txt").exists());
     assert_eq!(c.view(r).await?["messages"].as_array().unwrap().len(), 3);
     a.app.command(json!({"cmd":"room_leave","room":r})).await?;
     b.wait(r, "fermeture", |s| s["rooms"][0]["kind"] == "closed")
@@ -749,12 +809,14 @@ async fn send_directory_to_room_and_private_list_then_restart_author() -> Result
         s["messages"][0]["status"] == "done"
     })
     .await?;
-    assert!(shared.join("Été").is_dir());
+    let shared_album = shared.join("Chloé").join("Été");
+    let private_album = private.join("Alice").join("Été");
+    assert!(shared_album.is_dir());
     assert_eq!(
         b.app
             .command(json!({"cmd":"room_reveal","room":r,"id":id}))
             .await?,
-        json!(shared.join("Été"))
+        json!(shared_album)
     );
     assert!(!root.join("Alice/Envois").exists() && !root.join("Chloé/Envois").exists());
     assert!(
@@ -763,7 +825,7 @@ async fn send_directory_to_room_and_private_list_then_restart_author() -> Result
             .unwrap()
             .starts_with("tree1:")
     );
-    assert!(!private.join("Été").exists());
+    assert!(!private_album.exists());
     let a = Person::open(root, "Alice").await?;
     a.connect(&b).await?;
     b.app
@@ -782,7 +844,7 @@ async fn send_directory_to_room_and_private_list_then_restart_author() -> Result
         );
         sleep(Duration::from_millis(50)).await;
     }
-    for path in [private.join("Été"), shared.join("Été")] {
+    for path in [&private_album, &shared_album] {
         assert!(path.join("Images/Vide").is_dir());
         assert_eq!(
             fs::read_to_string(path.join("Images/été.txt"))?,
@@ -793,7 +855,7 @@ async fn send_directory_to_room_and_private_list_then_restart_author() -> Result
         b.app
             .command(json!({"cmd":"reveal","peer":a.id,"id":ids[0]}))
             .await?,
-        json!(private.join("Été"))
+        json!(private_album)
     );
     tokio::join!(a.app.shutdown(), b.app.shutdown(), c.app.shutdown());
     Ok(())

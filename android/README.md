@@ -1,6 +1,6 @@
 # Filiroh sur Android
 
-Filiroh 0.6.9 échange des messages, fichiers et dossiers entre appareils Android et avec Filiroh Windows 0.6.2 à 0.6.9. Chaque installation a son identifiant et son historique. Vous pouvez ajouter votre propre PC comme ami ou rejoindre une discussion existante sur le téléphone. Les listes de diffusion et leurs sous-groupes restent propres à chaque appareil.
+Filiroh 0.6.10 échange des messages, fichiers et dossiers entre appareils Android et avec Filiroh Windows 0.6.2 à 0.6.10. Chaque installation a son identifiant et son historique. Vous pouvez ajouter votre propre PC comme ami ou rejoindre une discussion existante sur le téléphone. Les listes de diffusion et leurs sous-groupes restent propres à chaque appareil.
 
 ## Relier deux téléphones Android
 
@@ -13,8 +13,8 @@ Pour une connexion locale fiable, mettez à jour les deux téléphones. Si plusi
 
 ## Première connexion au PC
 
-1. Sur un téléphone Android 8 ou plus récent, 64 bits ARM64 ou x86-64, copiez et ouvrez **Filiroh-Android-0.6.9.apk**. Si Android le demande, autorisez l’installation pour l’application qui ouvre cet APK. Retirez ensuite cette autorisation. Gardez le composant Android System WebView à jour.
-2. Sur Windows, ouvrez **Filiroh.exe**. Extrayez le ZIP Windows avant de lancer le programme. Fermez la version précédente avant de lancer la 0.6.9.
+1. Sur un téléphone Android 8 ou plus récent, 64 bits ARM64 ou x86-64, copiez et ouvrez **Filiroh-Android-0.6.10.apk**. Si Android le demande, autorisez l’installation pour l’application qui ouvre cet APK. Retirez ensuite cette autorisation. Gardez le composant Android System WebView à jour.
+2. Sur Windows, ouvrez **Filiroh.exe**. Extrayez le ZIP Windows avant de lancer le programme. Fermez la version précédente avant de lancer la 0.6.10.
 3. Sur Android, choisissez un pseudo reconnaissable, par exemple « Léa mobile ». Sur le même Wi-Fi, sélectionnez **Réseau local uniquement** sur les deux appareils. Pour joindre un autre réseau, choisissez **Réseau local et Internet** des deux côtés.
 4. Appuyez sur **Ajouter un ami**. Sélectionnez l’autre appareil dans la liste de proximité. Si la liste est vide, ouvrez **Mon identifiant** sur le PC et utilisez son **code Wi-Fi** sur le téléphone. À distance, copiez l’identifiant seul. Utilisez un canal de confiance et comparez les identifiants avant d’accepter.
 5. Acceptez la demande sur le PC. Vérifiez la conversation en envoyant un premier message. Sous le nom du contact, **En direct** signale une connexion directe et **Relais Iroh** un trajet relayé.
@@ -25,7 +25,9 @@ Une box ou un Wi-Fi invité peut isoler les appareils. Si même le code Wi-Fi é
 
 - Le trombone ouvre le sélecteur Android. Dans une conversation privée, la validation du choix envoie la proposition au contact. Le bouton dossier permet de choisir une arborescence et de confirmer son partage sans ZIP. Android peut restreindre le choix de certains dossiers système.
 - Sur le PC, glissez les fichiers ou dossiers dans la zone de rédaction. Sur le téléphone, touchez **Accepter** pour démarrer la réception. La progression et le débit apparaissent sur la pièce jointe. Après une interruption, rouvrez Filiroh et utilisez **Reprendre**.
-- En privé comme en groupe, les nouveaux fichiers et dossiers acceptés apparaissent après vérification dans **Fichiers → Téléchargements → Filiroh**. L’arborescence est conservée. Si un nom est déjà pris, Filiroh ajoute un numéro, par exemple **Photos (1)**, et affiche ce nom dans le message.
+- Dans **Fichiers → Téléchargements → Filiroh**, les nouvelles réceptions sont classées par expéditeur. Les fichiers envoyés par Camille se trouvent dans **Filiroh/Camille**, y compris dans une discussion de groupe. La pièce jointe indique le dossier utilisé.
+- Si deux personnes ont le même nom, Filiroh réserve deux dossiers, par exemple **Camille** et **Camille (2)**. Un contact qui change de pseudo garde son dossier. Les anciennes réceptions et les transferts déjà en pause restent à leur emplacement initial.
+- L’arborescence des dossiers reçus est conservée. Si un nom est déjà pris, Filiroh ajoute un numéro, par exemple **Photos (1)**, et affiche ce nom dans le message.
 - **Android 11 ou plus récent** écrit directement dans ce dossier. Inutile de réserver de la place pour une deuxième copie. Si vous déplacez ou supprimez le fichier dans Fichiers, la conversation ne pourra plus le retrouver.
 - **Android 8 à 10** demande une autorisation à la première réception. Dans Téléchargements, créez ou sélectionnez **Filiroh**, puis autorisez l’accès. Filiroh mémorise ce choix et conserve aussi une copie privée. Prévoyez la place pour les deux exemplaires.
 - Pour ouvrir une réception marquée **Reçu**, touchez son icône, son nom ou son emplacement dans la conversation. Android ouvre le fichier avec une application compatible et vous propose un choix si nécessaire. L’application de lecture reçoit uniquement l’accès en lecture au fichier choisi.
@@ -41,7 +43,7 @@ Appuyez sur votre pseudo, puis sur **À propos**. **Vérifier sur GitHub** relan
 
 À partir de la 0.6.5, appuyez sur **Télécharger** dans l’avis de mise à jour ou dans **À propos**. Une fois le téléchargement vérifié, choisissez **Installer…**, puis **Continuer sur Android**. Si Android demande l’autorisation d’installer des applications depuis Filiroh, accordez-la pour cette installation et revenez à Filiroh. Confirmez la mise à jour dans la fenêtre système. Vous pouvez ensuite retirer cette autorisation dans les réglages Android.
 
-La 0.6.4 exige encore une installation manuelle de la 0.6.9. Gardez l’application installée pour conserver vos données. Si le système signale une signature incompatible, vérifiez l’origine de la version déjà installée. Les APK publics et les versions de développement utilisent des clés différentes.
+La 0.6.4 exige encore une installation manuelle de la 0.6.10. Gardez l’application installée pour conserver vos données. Si le système signale une signature incompatible, vérifiez l’origine de la version déjà installée. Les APK publics et les versions de développement utilisent des clés différentes.
 
 ## Construire sur Windows
 

@@ -37,8 +37,7 @@ public final class ReceivedProvider extends ContentProvider {
             throw new FileNotFoundException("Adresse de fichier invalide.");
         }
         for (String part : path) {
-            if (part.isEmpty() || ".".equals(part) || "..".equals(part) || part.contains("/")
-                    || part.contains("\\") || part.indexOf(0) >= 0)
+            if (!Documents.validPart(part))
                 throw new FileNotFoundException("Nom de fichier invalide.");
         }
         try {

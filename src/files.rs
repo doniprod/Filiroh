@@ -38,6 +38,14 @@ impl Meta {
     }
 }
 
+pub(crate) fn unsafe_name_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'
+            | '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}')
+}
+
 pub(crate) fn check_name(name: &str) -> Result<()> {
     #[cfg(target_os = "android")]
     ensure!(
@@ -59,13 +67,6 @@ pub(crate) fn check_name(name: &str) -> Result<()> {
     let reserved = lower.starts_with(".filiroh-") && lower.ends_with(".part");
     // Un seul composant, y compris si l'autre poste a des conventions différentes.
     // Interdire notamment les flux NTFS, le masquage d'extension et les noms de travail.
-    let unsafe_char = name.chars().any(|c| {
-        c.is_control()
-            || matches!(c,
-            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'
-            | '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}'
-            | '\u{2066}'..='\u{2069}')
-    });
     ensure!(
         !name.is_empty()
             && name.encode_utf16().count() <= 240
@@ -73,7 +74,7 @@ pub(crate) fn check_name(name: &str) -> Result<()> {
             && !name.starts_with(' ')
             && !device
             && !reserved
-            && !unsafe_char,
+            && !name.chars().any(unsafe_name_char),
         "Nom de fichier incompatible avec Windows ou non autorisé."
     );
     Ok(())

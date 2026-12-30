@@ -92,6 +92,11 @@ async fn exchange(a: &App, b: &App, dir: &Path, len: usize) {
         .command(json!({"cmd":"reveal","peer":b.id(),"id":id}))
         .await
         .unwrap();
+    let sender = v["contacts"][0]["name"].as_str().unwrap();
+    assert_eq!(
+        path,
+        json!(a.0.downloads.join(sender).join(f.file_name().unwrap()))
+    );
     assert_eq!(std::fs::read(path.as_str().unwrap()).unwrap(), bytes);
     assert!(
         a.command(json!({"cmd":"download","peer":b.id(),"id":id}))
@@ -249,7 +254,7 @@ async fn public_relay_only() {
         })
         .await;
         assert_eq!(
-            std::fs::read(friend.0.downloads.join("Diffusion.bin")).unwrap(),
+            std::fs::read(friend.0.downloads.join("Test A/Diffusion.bin")).unwrap(),
             content
         );
     }
@@ -327,11 +332,9 @@ async fn discussion_over_relay(a: &App, b: &App, c: &App, dir: &Path) {
         .await
         .unwrap();
     until(c, &room, |v| v["messages"][1]["status"] == "done").await;
-    assert_eq!(
-        std::fs::read(c.0.downloads.join("Discussion.bin")).unwrap(),
-        data
-    );
-    assert!(!a.0.downloads.join("Discussion.bin").exists());
+    let author = c.0.downloads.join("Test B");
+    assert_eq!(std::fs::read(author.join("Discussion.bin")).unwrap(), data);
+    assert!(!a.0.downloads.join("Test B/Discussion.bin").exists());
     let album = dir.join("Album");
     std::fs::create_dir_all(album.join("Été/Vide")).unwrap();
     std::fs::write(album.join("Été/vue.bin"), &data).unwrap();
@@ -344,11 +347,11 @@ async fn discussion_over_relay(a: &App, b: &App, c: &App, dir: &Path) {
         .unwrap();
     until(c, &room, |v| v["messages"][2]["status"] == "done").await;
     assert_eq!(
-        std::fs::read(c.0.downloads.join("Album/Été/vue.bin")).unwrap(),
+        std::fs::read(author.join("Album/Été/vue.bin")).unwrap(),
         data
     );
-    assert!(c.0.downloads.join("Album/Été/Vide").is_dir());
-    assert!(!a.0.downloads.join("Album").exists());
+    assert!(author.join("Album/Été/Vide").is_dir());
+    assert!(!a.0.downloads.join("Test B/Album").exists());
     for (member, other) in [(b, c), (c, b)] {
         assert_eq!(
             member.state(&a.id(), 10, "").unwrap()["contacts"][0]["route"],
@@ -380,6 +383,7 @@ async fn pause_resume_chat_and_revocation() {
     std::fs::create_dir(&original).unwrap();
     b.set_download_folder(&a.id(), "", Some(original.clone()))
         .unwrap();
+    let original = original.join("A");
     let bytes = vec![173u8; 32 * 1024 * 1024 + 53];
     std::fs::write(&big, &bytes).unwrap();
     a.command(json!({"cmd":"offer","peer":b.id(),"paths":[big]}))
@@ -410,7 +414,7 @@ async fn pause_resume_chat_and_revocation() {
     assert!(v["messages"][0]["progress"].as_u64().unwrap() > 0);
     b.set_download_folder(&a.id(), "", None).unwrap();
     assert_eq!(b.download_folder(&a.id(), "").unwrap(), b.0.downloads);
-    assert!(!b.0.downloads.join("Classeur.bin").exists());
+    assert!(!b.0.downloads.join("A/Classeur.bin").exists());
     a.command(json!({"cmd":"send","peer":b.id(),"text":"Toujours là ?"}))
         .await
         .unwrap();
@@ -476,7 +480,7 @@ async fn pause_resume_chat_and_revocation() {
     .await
     .unwrap();
     assert!(matches!(reply, Reply::Denied));
-    assert!(!b.0.downloads.join("texte.txt").exists());
+    assert!(!b.0.downloads.join("A/texte.txt").exists());
     a.shutdown().await;
     b.shutdown().await;
 }
@@ -567,6 +571,7 @@ async fn private_folder_resumes_inside_a_file_after_restart_and_cleans_up() -> R
     let v = wait(&b, &a, "adresse locale", |v| v["me"]["lan"] != "").await;
     link(&a, &b, v["me"]["lan"].as_str().unwrap()).await;
     b.set_download_folder("", "", Some(original.clone()))?;
+    let original = original.join("Alice");
     let (id, token, saved) = pause(&a, &b, &source, &original, 0).await?;
     b.set_download_folder("", "", Some(next.clone()))?;
     let recipient = b.id();
@@ -626,6 +631,7 @@ async fn private_folder_resumes_inside_a_file_after_restart_and_cleans_up() -> R
 
     // Une nouvelle offre suit le nouveau réglage. Un refus après la pause
     // doit supprimer tous les fichiers temporaires de cette réception.
+    let next = next.join("Alice");
     let (second, token, _) = pause(&a, &b, &source, &next, 1).await?;
     b.command(json!({"cmd":"decline","peer":a.id(),"id":second}))
         .await?;
@@ -634,7 +640,7 @@ async fn private_folder_resumes_inside_a_file_after_restart_and_cleans_up() -> R
     })
     .await;
     timeout(Duration::from_secs(8), async {
-        while fs::read_dir(&next)?.next().is_some() {
+        while next.try_exists()? && fs::read_dir(&next)?.next().is_some() {
             sleep(Duration::from_millis(20)).await;
         }
         io::Result::Ok(())

@@ -56,6 +56,7 @@ function checkSavedFiles(mobile) {
   const m = state.messages.find(m => m.file);
   const path = 'Téléchargements/Filiroh';
   const saved = 'Documents du projet (2).zip';
+  const sender = 'Renée & Zoé (2)';
   const show = () => {
     timeline();
     return log.querySelector('.with-file');
@@ -73,12 +74,18 @@ function checkSavedFiles(mobile) {
   if (!mobile) {
     if (button(node, 'reveal') !== 'Voir dans le dossier' || button(node, 'open-received') || node.textContent.includes(path))
       throw Error('Action Windows inattendue');
+    state.destination = { path: 'D:\\Réceptions', custom: true };
+    destinationDialog();
+    if (modal.querySelector('.path').textContent !== state.destination.path ||
+        !modal.textContent.includes('au nom de l’expéditeur') ||
+        button(modal, 'folder') !== 'Ouvrir' || !button(modal, 'choose-folder') || !button(modal, 'reset-folder'))
+      throw Error('Dossier personnalisé de la conversation incorrect');
+    modal.close();
     return;
   }
   if (!button(node, 'open-received') || button(node, 'save-file') !== 'Enregistrer' || button(node, 'reveal') !== 'Partager')
     throw Error('Action manquante sur une réception privée');
   m.saved_as = saved;
-  const file = { ...m, id: '9'.repeat(32) };
   node = show();
   if (!node.textContent.includes(path + '/' + saved) || button(node, 'save-file') !== 'Copier ailleurs' ||
       button(node, 'reveal') !== 'Partager' || node.scrollWidth > node.clientWidth)
@@ -87,6 +94,19 @@ function checkSavedFiles(mobile) {
   if (!show()) throw Error('Copie renommée introuvable');
   m.saved_as = m.file.name;
   if (show()) throw Error('Ancien nom conservé dans la recherche');
+  query = '';
+  m.saved_as = sender + '/' + m.file.name;
+  node = show();
+  if (!node.textContent.includes(path + '/' + sender) || node.textContent.includes(path + '/' + m.saved_as))
+    throw Error('Sous-dossier du contact absent ou nom du fichier répété');
+  m.saved_as = sender + '/' + saved;
+  const file = { ...m, id: '9'.repeat(32) };
+  for (const term of ['renee & zoe', 'telechargements/filiroh/renee', 'projet.zip', 'projet (2)']) {
+    query = term;
+    node = show();
+    if (!node || !node.textContent.includes(path + '/' + m.saved_as) || node.scrollWidth > node.clientWidth)
+      throw Error('Chemin du fichier renommé introuvable pour ' + query);
+  }
   query = '';
   m.file = { ...m.file, hash: 'tree1:' + m.file.hash, name: 'Été' };
   m.saved_as = 'Été (1)';
@@ -98,13 +118,13 @@ function checkSavedFiles(mobile) {
   node = show();
   if (!button(node, 'open-received') || button(node, 'reveal') !== 'Enregistrer le dossier' || node.textContent.includes(path) ||
       node.querySelector('.failure')?.textContent !== m.error) throw Error('Erreur de sauvegarde masquée');
-  state.messages = [file, { ...m, saved_as: 'Été (1)', error: '' }];
+  state.messages = [file, { ...m, saved_as: sender + '/Été (1)', error: '' }];
   timeline(true);
 }
 
 async function checkOpenReceived(page) {
-  const file = page.getByRole('button', { name: 'Ouvrir le fichier Documents du projet (2).zip' });
-  const folder = page.getByRole('button', { name: 'Ouvrir le dossier Été (1)' });
+  const file = page.getByRole('button', { name: 'Ouvrir le fichier Documents du projet (2).zip dans Renée & Zoé (2)', exact: true });
+  const folder = page.getByRole('button', { name: 'Ouvrir le dossier Été (1) dans Renée & Zoé (2)', exact: true });
   const { peer, room, ids } = await page.evaluate(() => ({
     peer: state.peer, room: state.room, ids: state.messages.map(m => m.id),
   }));
@@ -112,13 +132,14 @@ async function checkOpenReceived(page) {
     assert((await item.boundingBox()).height >= 48);
     await item.locator('strong').tap();
     await item.locator('span:first-child > svg').tap();
-    await item.locator('bdi').tap();
+    await item.locator('bdi').first().tap();
+    await item.locator('bdi').last().tap();
   }
   await page.locator('[data-action=save-file]').tap();
   await page.getByRole('button', { name: 'Partager', exact: true }).tap();
   await page.locator('.with-file').last().locator('[data-action=reveal]').tap();
   const cmd = room ? 'room_reveal' : 'reveal';
-  const expected = ids.flatMap(id => Array(3).fill({ cmd, room, peer, id, open: true }));
+  const expected = ids.flatMap(id => Array(4).fill({ cmd, room, peer, id, open: true }));
   const reveal = room ? { cmd, room } : { cmd, peer };
   expected.push({ cmd, room, peer, id: ids[0], save: true }, { ...reveal, id: ids[0] }, { ...reveal, id: ids[1] });
   assert.deepEqual(await page.evaluate(() => window.reveals.splice(0)), expected);

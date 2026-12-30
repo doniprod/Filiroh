@@ -969,12 +969,17 @@ function command(action, glyph, label, cls = '') {
   return `<button class="small ${cls}" data-action="${action}">${icon(glyph, 15)} ${label}</button>`;
 }
 const percentDone = m => m.file.size ? Math.min(100,Math.floor(100 * m.progress / m.file.size)) : 0;
-const savedName = m => android && m.file && !m.mine && m.status === 'done' &&
+const savedPath = m => android && m.file && !m.mine && m.status === 'done' &&
   typeof m.saved_as === 'string' ? m.saved_as : '';
 function attachment(message, readOnly) {
   const {file, mine, status} = message;
   const percent = percentDone(message);
-  const saved = savedName(message);
+  // Les anciennes réceptions n'ont pas de sous-dossier. Le chemin enregistré
+  // reste valable même si le contact change de nom après le transfert.
+  const saved = savedPath(message);
+  const slash = saved.lastIndexOf('/');
+  const senderFolder = slash < 0 ? '' : saved.slice(0, slash);
+  const finalName = saved.slice(slash + 1) || file.name;
   let label = '', controls = '';
   switch (status) {
     case 'preparing':
@@ -1028,14 +1033,16 @@ function attachment(message, readOnly) {
     label = 'Partage terminé';
   }
   const active = ['transferring','preparing','paused'].includes(status);
+  const location = saved ? [senderFolder, finalName !== file.name ? finalName : '']
+    .filter(Boolean).map(part => `/<wbr><bdi>${escapeHtml(part)}</bdi>`).join('') : '';
   const info = `<span>${icon(fileIcon(file),23)}</span>
       <span><strong dir="ltr">${escapeHtml(file.name)}</strong><small>${fileSize(file)} · ${label}${active ? ` · <span class="percent">${percent} %</span>` : ''}<span class="transfer-rate" style="display:block;font-variant-numeric:tabular-nums">${readOnly ? '' : fileRates(message)}</span></small>
-        ${saved ? `<small dir="ltr">${icon('folder',14)} Téléchargements/<wbr>Filiroh${saved === file.name ? '' : `/<wbr><bdi>${escapeHtml(saved)}</bdi>`}</small>` : ''}
+        ${saved ? `<small dir="ltr">${icon('folder',14)} Téléchargements/<wbr>Filiroh${location}</small>` : ''}
       </span>`;
   const open = android && !mine && status === 'done';
   return `<div class="file">
     ${open ? `<button type="button" class="file-info" data-action="open-received"
-      aria-label="Ouvrir le ${isDirectory(file) ? 'dossier' : 'fichier'} ${escapeHtml(saved || file.name)}">${info}${icon('external',18)}</button>`
+      aria-label="Ouvrir le ${isDirectory(file) ? 'dossier' : 'fichier'} ${escapeHtml(finalName)}${senderFolder ? ' dans ' + escapeHtml(senderFolder) : ''}">${info}${icon('external',18)}</button>`
       : `<div class="file-info">${info}</div>`}
     ${active && !readOnly ? `<progress max="100" value="${percent}" aria-label="${message.streams > 1 ? 'Progression moyenne des envois' : 'Progression'}"></progress>` : ''}
     ${controls ? `<div class="file-actions">${controls}</div>` : ''}
@@ -1118,11 +1125,11 @@ function visibleAnchor(log, articles, rows) {
 // que ceux consultés pendant une recherche, sans prolonger leur durée de vie.
 function matchesQuery(message, room, index) {
   const text = message.file?.name || message.text;
-  const saved = savedName(message);
+  const saved = savedPath(message);
   let entry = index.get(message);
   if (!entry || entry.text !== text || entry.name !== message.name || entry.saved !== saved) {
     entry = {text, name:message.name, saved, content:normalize(text)};
-    if (saved && saved !== text) entry.content += '\n' + normalize(saved);
+    if (saved) entry.content += '\n' + normalize('Téléchargements/Filiroh/' + saved);
     index.set(message,entry);
   }
   if (entry.content.includes(query)) return true;
@@ -1366,7 +1373,7 @@ function folderControls(personal) {
 function destinationDialog() {
   const name = roomId ? currentRoom()?.name : contactName(contact());
   showModal('Dossier de téléchargement', `
-    <p>Les prochains fichiers et dossiers reçus dans <strong dir="auto">${escapeHtml(name)}</strong> seront enregistrés ici.</p>
+    <p>Pour ${roomId ? 'la discussion' : 'la conversation avec'} <strong dir="auto">${escapeHtml(name)}</strong>, Filiroh rangera les prochains fichiers et dossiers dans un sous-dossier au nom de l’expéditeur.</p>
     <div id="folder-controls">${folderControls(true)}</div>
     <p>Les téléchargements en cours ou en pause gardent leur emplacement initial.</p>`, 'destination');
 }
@@ -1601,10 +1608,11 @@ function settings() {
     </section>
     ${android ? `<section class="section">
       <h4>Fichiers reçus</h4>
-      <p>Touchez « Accepter » pour recevoir un fichier ou un dossier. Une fois le transfert terminé, retrouvez-le dans <strong>Téléchargements/Filiroh</strong>.</p>
+      <p>Touchez « Accepter » pour recevoir un fichier ou un dossier. Dans <strong>Téléchargements/Filiroh</strong>, chaque expéditeur a son sous-dossier, même en discussion de groupe.</p>
       <p>Si l’enregistrement échoue, un message apparaît dans la conversation. Pour les anciennes réceptions conservées uniquement dans Filiroh, touchez « Enregistrer » ou « Enregistrer le dossier » avant de désinstaller l’application.</p>
     </section>` : `<section class="section">
       <h4>Dossier de téléchargement par défaut</h4>
+      <p>Filiroh crée un sous-dossier par expéditeur, y compris pour les discussions de groupe.</p>
       <div id="folder-controls">${folderControls(false)}</div>
     </section>`}
     ${blocked.length ? `<section class="section">

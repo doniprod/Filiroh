@@ -248,17 +248,17 @@ public final class InteropTest extends Instrumentation {
         verifyChildren(tree, 3);
     }
 
-    private File saved(String room, JSONArray messages, String id) throws Exception {
+    private File saved(String room, JSONArray messages, String id, String expected) throws Exception {
         for (int i = 0; i < messages.length(); i++) {
             JSONObject message = messages.getJSONObject(i);
             if (message.getBoolean("mine") || !id.equals(message.getString("id"))) continue;
             String name = message.getString("saved_as");
-            require(!name.isEmpty() && name.equals(new File(name).getName())
-                    && !name.equals(".") && !name.equals(".."), "Nom de réception incorrect — " + name);
+            require(expected.equals(name), "Emplacement attendu " + expected + ", obtenu " + name);
             File local = new File(publicFolder, name);
             Object path = room.isEmpty() ? command("reveal", "peer", peer, "id", id)
                     : command("room_reveal", "room", room, "id", id);
-            require(!Files.isSymbolicLink(local.toPath()) && local.getCanonicalFile().equals(
+            require(!Files.isSymbolicLink(local.getParentFile().toPath())
+                    && !Files.isSymbolicLink(local.toPath()) && local.getCanonicalFile().equals(
                     new File((String) path).getCanonicalFile()), "Chemin de réception incorrect — " + name);
             return local;
         }
@@ -322,11 +322,18 @@ public final class InteropTest extends Instrumentation {
         JSONArray messages = offered.getJSONArray("messages");
         String label = prefix + remote;
         File inbox = new File(root, "Recus");
-        File destination = publicTest ? publicFolder : inbox;
+        String sender = host ? "Android-" + offered.getJSONObject("me").getString("id").substring(0, 12)
+                : remote + " (test)";
+        require(sender.equals(contact(offered).getString("name")), "Nom du contact inattendu");
+        File destination = new File(publicTest ? publicFolder : inbox, sender);
         File file = new File(destination, label + ".bin");
         File tree = new File(destination, "Dossier " + label);
         File marker = new File(tree, "sentinelle.txt");
-        if (publicTest && direct) {
+        // La première réception privée réserve le dossier du contact.
+        // Le même auteur dans la discussion doit le réutiliser sans écraser ses fichiers.
+        if (publicTest && !direct) {
+            require(destination.isDirectory() && !Files.isSymbolicLink(destination.toPath()),
+                    "Dossier du contact absent après la réception privée");
             Files.write(file.toPath(), SENTINEL, StandardOpenOption.CREATE_NEW);
             Files.createDirectory(tree.toPath());
             Files.write(marker.toPath(), SENTINEL, StandardOpenOption.CREATE_NEW);
@@ -338,9 +345,12 @@ public final class InteropTest extends Instrumentation {
         JSONObject done = awaitRoom(room, direct ? "deux réceptions et deux accusés" : "réceptions de groupe",
                 (state, list) -> count(list, "done", false) == 2 && (!direct || count(list, "done", true) == 2));
         if (publicTest) {
-            File savedFile = saved(room, done.getJSONArray("messages"), fileId);
-            File savedTree = saved(room, done.getJSONArray("messages"), treeId);
-            if (direct) {
+            String suffix = direct ? "" : " (1)";
+            File savedFile = saved(room, done.getJSONArray("messages"), fileId,
+                    sender + "/" + label + suffix + ".bin");
+            File savedTree = saved(room, done.getJSONArray("messages"), treeId,
+                    sender + "/Dossier " + label + suffix);
+            if (!direct) {
                 require(!savedFile.equals(file) && !savedTree.equals(tree), "Nom en double non ajusté");
                 require(Arrays.equals(Files.readAllBytes(file.toPath()), SENTINEL)
                         && Arrays.equals(Files.readAllBytes(marker.toPath()), SENTINEL),
@@ -350,7 +360,7 @@ public final class InteropTest extends Instrumentation {
             file = savedFile;
             tree = savedTree;
             if (inbox.exists()) verifyChildren(inbox, 0);
-            status("Réception publique vérifiée — " + file.getName() + " et " + tree.getName());
+            status("Réception publique vérifiée dans " + sender + " — " + file.getName() + " et " + tree.getName());
         }
         verify(file, tree, label, (host ? 71 : 21) + offset);
         String route = contact(done).getString("route");

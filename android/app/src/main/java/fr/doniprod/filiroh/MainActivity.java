@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
     private static final int PICK = 42;
     private static final int GRANT_DOWNLOADS = 44;
     private static final String EXPORT_NAME = "filiroh.export.name";
+    private static final String EXPORT_CONTACT = "filiroh.export.contact";
     private static final String EXPORT_PUBLIC = "filiroh.export.public";
     private static final ExecutorService COMMANDS = Executors.newSingleThreadExecutor();
     private static final ExecutorService COPIES = Executors.newSingleThreadExecutor();
@@ -57,9 +58,10 @@ public final class MainActivity extends Activity {
         // Android peut recréer l'activité pendant que le sélecteur est ouvert.
         // Ne pas réutiliser l'identifiant de requête de l'ancienne WebView.
         String name = saved == null ? null : saved.getString(EXPORT_NAME);
-        if (name != null && !name.isEmpty() && name.equals(new File(name).getName())
-                && !".".equals(name) && !"..".equals(name)) {
+        String contact = saved == null ? null : saved.getString(EXPORT_CONTACT);
+        if (Documents.validPart(name) && (contact == null || Documents.validPart(contact))) {
             File folder = saved.getBoolean(EXPORT_PUBLIC) ? Documents.downloads() : new File(getFilesDir(), "Recus");
+            if (contact != null) folder = new File(folder, contact);
             exporting = new File(folder, name);
         }
         FrameLayout screen = new FrameLayout(this);
@@ -171,6 +173,7 @@ public final class MainActivity extends Activity {
         super.onSaveInstanceState(state);
         if (exporting != null) {
             state.putString(EXPORT_NAME, exporting.getName());
+            state.putString(EXPORT_CONTACT, Documents.contactFolder(this, exporting));
             state.putBoolean(EXPORT_PUBLIC, Documents.isPublic(exporting));
         }
     }
@@ -331,6 +334,11 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private String downloadsLabel(File source) {
+        String contact = Documents.publicContact(this, source);
+        return "Téléchargements / Filiroh" + (contact == null ? "" : " / " + contact);
+    }
+
     private void saveFile(JSONObject request, File source) {
         if (Build.VERSION.SDK_INT < 29 || Documents.isPublic(source)) {
             choose(request, source);
@@ -340,7 +348,7 @@ public final class MainActivity extends Activity {
             if (page == null || isFinishing()) return;
             new AlertDialog.Builder(this)
                     .setTitle("Enregistrer le fichier")
-                    .setItems(new String[]{"Téléchargements / Filiroh", "Choisir l’emplacement…"},
+                    .setItems(new String[]{downloadsLabel(source), "Choisir l’emplacement…"},
                             (dialog, index) -> {
                                 if (index == 0) export(request, source, null);
                                 else choose(request, source);
@@ -357,7 +365,7 @@ public final class MainActivity extends Activity {
             try {
                 if (result == null && Build.VERSION.SDK_INT >= 29) {
                     Documents.exportDownloads(this, source);
-                    success = "Fichier enregistré dans Téléchargements / Filiroh.";
+                    success = "Fichier enregistré dans " + downloadsLabel(source) + ".";
                 } else if (source.isDirectory()) {
                     Documents.exportTree(this, source, Documents.resultUri(result));
                     success = "Dossier enregistré.";

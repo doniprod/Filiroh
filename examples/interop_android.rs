@@ -205,7 +205,13 @@ async fn transfer(app: &App, root: &Path, peer: &str, room: &str) -> Result<Valu
         count(false) == 2 && (!direct || count(true) == 2)
     })
     .await?;
-    verify(&root.join("Recus"), prefix, 71 + offset)?;
+    let id = done["me"]["id"].as_str().context("ID Windows absent")?;
+    let sender = format!("Android-{}", &id[..12]);
+    ensure!(
+        done["contacts"][0]["name"] == sender,
+        "Nom du contact Android inattendu"
+    );
+    verify(&root.join("Recus").join(sender), prefix, 71 + offset)?;
     Ok(done)
 }
 

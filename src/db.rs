@@ -161,8 +161,8 @@ pub struct Message {
 }
 
 impl Message {
-    // Le chemin reste privé. Sur Android le nom final permet de retrouver
-    // une réception renommée automatiquement à cause d'un doublon.
+    // Sur Android, n'afficher que le chemin relatif dans Téléchargements/Filiroh.
+    // Les anciennes réceptions publiques sont directement à la racine.
     #[cfg(target_os = "android")]
     pub(crate) const HISTORY_PATH: &'static str =
         "CASE WHEN mine=0 AND status='done' THEN path END";
@@ -195,11 +195,16 @@ impl Message {
             name: None,
             #[cfg(target_os = "android")]
             saved_as: path.as_deref().and_then(|path| {
-                let downloads = crate::archives::downloads()?;
-                if path.parent()? != downloads {
+                let relative = path.strip_prefix(crate::archives::downloads()?).ok()?;
+                let count = relative.components().count();
+                if !(1..=2).contains(&count)
+                    || !relative
+                        .components()
+                        .all(|c| matches!(c, std::path::Component::Normal(_)))
+                {
                     return None;
                 }
-                Some(path.file_name()?.to_str()?.to_owned())
+                Some(relative.to_str()?.to_owned())
             }),
             path,
             token: r.get(9)?,

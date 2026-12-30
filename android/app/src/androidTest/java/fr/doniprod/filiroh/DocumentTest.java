@@ -7,6 +7,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ProviderInfo;
 import android.database.Cursor;
 import android.database.MatrixCursor;
@@ -48,6 +49,7 @@ final class DocumentTest {
             receivedPaths(isolated, root);
             sharing(target, isolated);
             viewing(target);
+            contactPaths(target);
             if (Build.VERSION.SDK_INT >= 29) {
                 selection(isolated, Files.createDirectory(root.resolve("saf")));
             } else {
@@ -191,6 +193,44 @@ final class DocumentTest {
         }
     }
 
+    @SuppressWarnings("deprecation")
+    private static void contactPaths(Context context) throws Exception {
+        ContentResolver resolver = context.getContentResolver();
+        File parent = new File(Documents.downloads(), "Marc & Éva (2)");
+        File publicTree = new File(parent, "Photos #été (1)");
+        Intent view = Documents.viewFolder(publicTree);
+        check("primary:Download/Filiroh/Marc & Éva (2)/Photos #été (1)"
+                        .equals(DocumentsContract.getDocumentId(view.getData())),
+                "Sous-dossier public du contact perdu");
+        check(!Documents.isPublic(new File(publicTree, "autre")), "Trop de niveaux publics autorisés");
+        Path inbox = context.getFilesDir().toPath().resolve("Recus");
+        Path contact = Files.createTempDirectory(inbox, "interop-Éva (1)-");
+        try {
+            Path file = Files.write(contact.resolve("photos #1.txt"), SECOND);
+            Intent share = Documents.shareFile(context, file.toFile()).getParcelableExtra(Intent.EXTRA_INTENT);
+            Uri uri = share.getParcelableExtra(Intent.EXTRA_STREAM);
+            check(ReceivedProvider.resolve(context, uri, false).equals(file.toFile()), "Mauvais contact partagé");
+            try (DataInputStream in = new DataInputStream(resolver.openInputStream(uri))) {
+                byte[] actual = new byte[SECOND.length];
+                in.readFully(actual);
+                check(Arrays.equals(actual, SECOND) && in.read() == -1, "Contenu du contact incorrect");
+            }
+            denyOpen(resolver, uri, "rw");
+            Path folder = Files.createDirectory(contact.resolve("Arbre"));
+            Path child = Files.write(folder.resolve("notes.txt"), FIRST);
+            Uri tree = Documents.receivedUri(context, Documents.received(context, folder.toFile(), true), true);
+            Uri leaf = tree.buildUpon().appendPath("notes.txt").build();
+            check(ReceivedProvider.resolve(context, leaf, false).equals(child.toFile()),
+                    "Lecture imbriquée du contact incorrecte");
+            rejected("Une réception sous deux niveaux de contact a été acceptée",
+                    () -> Documents.received(context, child.toFile(), false));
+            Path partial = Files.write(contact.resolve(".filiroh-test.part"), FIRST);
+            denyOpen(resolver, Documents.receivedUri(context, partial.toFile(), false), "r");
+        } finally {
+            remove(contact);
+        }
+    }
+
     private static Intent multiple(String first, String second) {
         ClipData clip = ClipData.newRawUri("test", DocumentsContract.buildDocumentUri(AUTHORITY, first));
         clip.addItem(new ClipData.Item(DocumentsContract.buildDocumentUri(AUTHORITY, second)));
@@ -224,6 +264,18 @@ final class DocumentTest {
         Path link = Files.createSymbolicLink(inbox.resolve("lien.bin"), source);
         rejected("Lien symbolique accepté en réception", () ->
                 Documents.received(isolated, link.toFile(), false));
+        Path contact = Files.createDirectory(inbox.resolve("Éva"));
+        File child = Files.write(contact.resolve("original.bin"), SECOND).toFile();
+        check(Documents.received(viaAlias, child, false).getCanonicalFile().equals(child.getCanonicalFile()),
+                "Alias de la racine du contact perdu");
+        Path redirect = Files.createSymbolicLink(inbox.resolve("redirigé"), contact);
+        rejected("Lien de dossier de contact accepté", () ->
+                Documents.received(isolated, redirect.resolve("original.bin").toFile(), false));
+        rejected("Traversée du dossier de contact acceptée", () ->
+                Documents.received(isolated, contact.resolve("../original.bin").toFile(), false));
+        Path partial = Files.createDirectory(inbox.resolve(".filiroh-arbre.part"));
+        File item = Files.write(partial.resolve("partiel.txt"), FIRST).toFile();
+        rejected("Dossier incomplet traité comme contact", () -> Documents.received(isolated, item, false));
         verify(source, FIRST);
     }
 
@@ -292,6 +344,35 @@ final class DocumentTest {
         verifyTree(destination.resolve("Source (1)"));
         verifyTree(received);
         verify(old, FIRST);
+        String prefs = "test-contact-" + java.util.UUID.randomUUID();
+        Context test = new ContextWrapper(context) {
+            @Override public SharedPreferences getSharedPreferences(String name, int mode) {
+                return super.getSharedPreferences(prefs, mode);
+            }
+        };
+        try {
+            Path contact = Files.createDirectory(inbox.resolve("Léo"));
+            Path original = Files.createDirectory(destination.resolve("Léo"));
+            Path preserved = Files.write(original.resolve("ancien.txt"), SECOND);
+            File note = Files.write(contact.resolve("notes.txt"), FIRST).toFile();
+            File album = Files.move(received, contact.resolve("Album")).toFile();
+            Uri target = DocumentsContract.buildDocumentUriUsingTree(
+                    DocumentsContract.buildTreeDocumentUri(AUTHORITY, "Sortie"), "Sortie");
+            check("Léo (1)/notes.txt".equals(new Documents(test, inbox.toFile()).exportByContact(test, note, target)),
+                    "Fusion avec un ancien dossier du même nom");
+            check("Léo (1)/Album".equals(new Documents(test, inbox.toFile()).exportByContact(test, album, target)),
+                    "Le dossier du contact n’a pas été réutilisé");
+            check("Léo (1)/notes (1).txt".equals(new Documents(test, inbox.toFile()).exportByContact(test, note, target)),
+                    "Doublon mal nommé dans le sous-dossier");
+            verify(preserved, SECOND);
+            verifyTree(destination.resolve("Léo (1)/Album"));
+            verify(destination.resolve("Léo (1)/notes.txt"), FIRST);
+            verify(destination.resolve("Léo (1)/notes (1).txt"), FIRST);
+            Documents.exportFile(test, note, saveAs);
+            verify(saved, FIRST);
+        } finally {
+            context.deleteSharedPreferences(prefs);
+        }
 
         String[] batches = batches(outbox);
         Files.write(saf.resolve("tronqué.bin"), FIRST);

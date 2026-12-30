@@ -5,6 +5,7 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.UriPermission;
 import android.database.Cursor;
 import android.net.Uri;
@@ -62,7 +63,7 @@ final class Documents {
     private int entries;
     private long nameBytes;
 
-    private Documents(Context context, File storage) {
+    Documents(Context context, File storage) {
         resolver = context.getContentResolver();
         // Le fichier peut être distant, de taille inconnue ou en cours de modification.
         // Ne pas consommer les derniers blocs nécessaires à la base locale.
@@ -284,7 +285,35 @@ final class Documents {
     }
 
     static boolean isPublic(File source) {
-        return downloads().equals(source.getParentFile());
+        File parent = source.getParentFile();
+        File root = downloads();
+        return parent != null && (root.equals(parent) || root.equals(parent.getParentFile()));
+    }
+
+    // Appelé sur les chemins reconstruits par received(). Les anciennes
+    // réceptions restent directement à la racine.
+    static String contactFolder(Context context, File source) {
+        File root = isPublic(source) ? downloads() : new File(context.getFilesDir(), "Recus");
+        File parent = source.getParentFile();
+        return root.equals(parent) ? null : parent.getName();
+    }
+
+    private static SharedPreferences exportedFolders(Context context) {
+        return context.getSharedPreferences("filiroh.contactFolders", Context.MODE_PRIVATE);
+    }
+
+    static String publicContact(Context context, File source) {
+        String contact = contactFolder(context, source);
+        if (contact == null || isPublic(source)) return contact;
+        String saved = exportedFolders(context).getString(contact, null);
+        return validPart(saved) ? saved : contact;
+    }
+
+    static boolean validPart(String part) {
+        if (part == null || part.isEmpty() || ".".equals(part) || "..".equals(part)
+                || part.contains("/") || part.contains("\\") || part.indexOf(0) >= 0) return false;
+        String lower = part.toLowerCase(Locale.ROOT);
+        return !(lower.startsWith(".filiroh-") && lower.endsWith(".part"));
     }
 
     // Android 8 à 10. Seuls les deux fournisseurs locaux du système peuvent
@@ -346,21 +375,48 @@ final class Documents {
         if (!DOWNLOAD_ID.equals(id)) {
             throw new IOException("Choisissez Téléchargements / Filiroh ou Téléchargements dans le stockage interne.");
         }
-        Uri parent = root(tree);
-        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(parent));
+        return ensureFolder(root(tree), "Filiroh");
+    }
+
+    private Uri ensureFolder(Uri parent, String label) throws IOException {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(parent, DocumentsContract.getDocumentId(parent));
+        String folded = label.toLowerCase(Locale.ROOT);
         try (Cursor c = query(children, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE,
                 Document.COLUMN_DOCUMENT_ID)) {
             while (c.moveToNext()) {
-                if (!"Filiroh".equalsIgnoreCase(c.getString(0))) continue;
+                if (c.isNull(0) || !folded.equals(c.getString(0).toLowerCase(Locale.ROOT))) continue;
                 if (!Document.MIME_TYPE_DIR.equals(c.getString(1))) {
-                    throw new IOException("Un fichier nommé Filiroh empêche la création du dossier.");
+                    throw new IOException("Un fichier nommé « " + label + " » empêche la création du dossier.");
                 }
-                return DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(2));
+                return DocumentsContract.buildDocumentUriUsingTree(parent, c.getString(2));
             }
         }
-        Uri folder = DocumentsContract.createDocument(resolver, parent, Document.MIME_TYPE_DIR, "Filiroh");
-        if (folder == null || !"Filiroh".equals(displayName(folder))) {
-            throw new IOException("Impossible de créer Téléchargements / Filiroh.");
+        return createFolder(parent, label);
+    }
+
+    private Uri createFolder(Uri parent, String label) throws IOException {
+        Uri folder = DocumentsContract.createDocument(resolver, parent, Document.MIME_TYPE_DIR, label);
+        if (folder == null || folder.equals(parent) || !label.equals(displayName(folder))) {
+            throw new IOException("Impossible de créer le dossier « " + label + " ».");
+        }
+        return folder;
+    }
+
+    // Le moteur attribue à chaque contact un dossier privé distinct. Un ancien
+    // envoi ou un dossier personnel peut déjà porter ce nom côté public.
+    // La file d'export sérialise la réservation, persistée avant la première copie.
+    private Uri contactDestination(Context context, Uri parent, String contact) throws IOException {
+        SharedPreferences mapping = exportedFolders(context);
+        String assigned = mapping.getString(contact, null);
+        if (validPart(assigned)) return ensureFolder(parent, assigned);
+        Set<String> used = existingNames(parent);
+        for (Object value : mapping.getAll().values()) {
+            if (value instanceof String label) used.add(label.toLowerCase(Locale.ROOT));
+        }
+        String label = uniqueLabel(used, contact, false);
+        Uri folder = createFolder(parent, label);
+        if (!mapping.edit().putString(contact, label).commit()) {
+            throw new IOException("Impossible de mémoriser le dossier du contact.");
         }
         return folder;
     }
@@ -375,30 +431,49 @@ final class Documents {
     static String exportLegacy(Context context, File source) throws IOException {
         Uri tree = savedDownloads(context);
         if (tree == null) throw new IOException("Autorisez le dossier Téléchargements / Filiroh.");
-        if (isPublic(source)) throw new IOException("Cet élément est déjà dans Téléchargements / Filiroh.");
-        File local = received(context, source, source.isDirectory());
         Documents exporter = new Documents(context, context.getFilesDir());
         try {
-            Uri destination = exporter.downloadFolder(tree);
-            return exporter.displayName(exporter.writeUnique(local, destination));
+            return exporter.exportByContact(context, source, exporter.downloadFolder(tree));
         } catch (SecurityException e) {
             throw new IOException("Autorisez à nouveau le dossier Téléchargements / Filiroh.", e);
         }
     }
 
-    // Le moteur ne publie que des fichiers ou dossiers de premier niveau.
+    String exportByContact(Context context, File source, Uri destination) throws IOException {
+        if (isPublic(source)) throw new IOException("Cet élément est déjà dans Téléchargements / Filiroh.");
+        File local = received(context, source, source.isDirectory());
+        String contact = contactFolder(context, local);
+        if (contact != null) {
+            destination = contactDestination(context, destination, contact);
+            contact = displayName(destination);
+        }
+        String saved = displayName(writeUnique(local, destination));
+        return contact == null ? saved : contact + "/" + saved;
+    }
+
+    // Une réception peut être à la racine (ancienne version) ou dans un
+    // unique sous-dossier de contact. Seuls les navigateurs descendent plus bas.
     static File received(Context context, File source, boolean folder) throws IOException {
         File root = isPublic(source) ? downloads() : new File(context.getFilesDir(), "Recus");
         // Android peut désigner les mêmes données par /data/data et /data/user/0.
         // Comparer les deux parents résolus, puis ouvrir depuis notre propre racine.
         File parent = source.getParentFile();
+        if (!source.isAbsolute() || parent == null || !validPart(source.getName())
+                || !source.toPath().normalize().equals(source.toPath())
+                || Files.isSymbolicLink(root.toPath()) || Files.isSymbolicLink(parent.toPath())) {
+            throw new IOException("Emplacement de réception incorrect.");
+        }
+        File base = root.getCanonicalFile();
+        if (!base.equals(parent.getCanonicalFile())) {
+            if (parent.getParentFile() == null || !validPart(parent.getName())
+                    || Files.isSymbolicLink(parent.getParentFile().toPath())
+                    || !base.equals(parent.getParentFile().getCanonicalFile())) {
+                throw new IOException("Dossier de contact incorrect.");
+            }
+            root = new File(root, parent.getName());
+        }
         File local = new File(root, source.getName());
-        String lower = local.getName().toLowerCase(Locale.ROOT);
-        if (!source.isAbsolute() || parent == null || lower.isEmpty()
-                || lower.equals(".") || lower.equals("..")
-                || (lower.startsWith(".filiroh-") && lower.endsWith(".part"))
-                || Files.isSymbolicLink(root.toPath()) || Files.isSymbolicLink(local.toPath())
-                || !root.getCanonicalFile().equals(parent.getCanonicalFile())
+        if (Files.isSymbolicLink(local.toPath())
                 || !(folder ? local.isDirectory() : local.isFile())) {
             throw new IOException("Cet élément reçu n’est plus disponible.");
         }
@@ -409,15 +484,18 @@ final class Documents {
     // Ne jamais lui donner l'URI privée d'une arborescence.
     static Intent viewFolder(File folder) {
         if (!isPublic(folder)) throw new IllegalArgumentException("Dossier privé.");
-        Uri uri = DocumentsContract.buildDocumentUri(STORAGE, FILIROH_ID + "/" + folder.getName());
+        String relative = downloads().toPath().relativize(folder.toPath()).toString();
+        Uri uri = DocumentsContract.buildDocumentUri(STORAGE, FILIROH_ID + "/" + relative);
         return new Intent(Intent.ACTION_VIEW).setDataAndType(uri, Document.MIME_TYPE_DIR);
     }
 
     static Uri receivedUri(Context context, File file, boolean folder) {
         Uri.Builder address = new Uri.Builder().scheme(ContentResolver.SCHEME_CONTENT)
                 .authority(context.getPackageName() + ".received");
-        if (folder) address.appendPath("tree").appendPath(isPublic(file) ? "downloads" : "private");
+        String contact = contactFolder(context, file);
+        if (folder || contact != null) address.appendPath("tree").appendPath(isPublic(file) ? "downloads" : "private");
         else if (isPublic(file)) address.appendPath("downloads");
+        if (contact != null) address.appendPath(contact);
         return address.appendPath(file.getName()).build();
     }
 
@@ -450,7 +528,9 @@ final class Documents {
         ContentValues info = new ContentValues();
         info.put(MediaStore.Downloads.DISPLAY_NAME, file.getName());
         info.put(MediaStore.Downloads.MIME_TYPE, mime(file.getName()));
-        info.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Filiroh");
+        String contact = publicContact(context, file);
+        info.put(MediaStore.Downloads.RELATIVE_PATH,
+                Environment.DIRECTORY_DOWNLOADS + "/Filiroh" + (contact == null ? "" : "/" + contact));
         info.put(MediaStore.Downloads.IS_PENDING, 1);
         Uri destination = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, info);
         if (destination == null) throw new IOException("Impossible de créer le fichier dans Téléchargements.");
@@ -492,7 +572,7 @@ final class Documents {
         new Documents(context, context.getFilesDir()).writeUnique(folder, target);
     }
 
-    private Uri writeUnique(File source, Uri target) throws IOException {
+    private Set<String> existingNames(Uri target) throws IOException {
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(target, DocumentsContract.getDocumentId(target));
         Set<String> existing = new HashSet<>();
         try (Cursor c = query(children, Document.COLUMN_DISPLAY_NAME)) {
@@ -500,14 +580,22 @@ final class Documents {
                 if (!c.isNull(0)) existing.add(c.getString(0).toLowerCase(Locale.ROOT));
             }
         }
-        String original = source.getName();
-        int dot = source.isFile() ? original.lastIndexOf('.') : -1;
+        return existing;
+    }
+
+    private static String uniqueLabel(Set<String> existing, String original, boolean file) {
+        int dot = file ? original.lastIndexOf('.') : -1;
         String stem = dot > 0 ? original.substring(0, dot) : original;
         String extension = dot > 0 ? original.substring(dot) : "";
         String label = original;
         for (int i = 1; existing.contains(label.toLowerCase(Locale.ROOT)); i++) {
             label = stem + " (" + i + ")" + extension;
         }
+        return label;
+    }
+
+    private Uri writeUnique(File source, Uri target) throws IOException {
+        String label = uniqueLabel(existingNames(target), source.getName(), source.isFile());
         try {
             return writeTree(source, target, label, 0);
         } catch (IOException e) {
