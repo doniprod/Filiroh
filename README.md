@@ -10,16 +10,18 @@ Messagerie privée et partage de fichiers entre amis, individuellement ou par gr
 
 ## Utilisation
 
-Si vous utilisez déjà la 0.6.5, ouvrez **Mon profil → À propos → Vérifier sur GitHub** et choisissez **Télécharger**, puis **Installer…**. Pour une première installation, téléchargez le ZIP Windows ou l’APK Android depuis les [versions de Filiroh sur GitHub](https://github.com/doniprod/Filiroh/releases/latest).
+Si vous utilisez déjà la 0.6.5 ou la 0.6.6, ouvrez **Mon profil → À propos → Vérifier sur GitHub** et choisissez **Télécharger**, puis **Installer…**. Pour une première installation, téléchargez le ZIP Windows ou l’APK Android depuis les [versions de Filiroh sur GitHub](https://github.com/doniprod/Filiroh/releases/latest).
 
-Sous Windows x64, extrayez le ZIP dans un dossier accessible en écriture. Filiroh fonctionne sans installation avec WebView2 Runtime. Le runtime C de Visual Studio est lié statiquement. L’exécutable Windows 0.6.6 ne porte pas de signature Authenticode. Fermez la version précédente puis choisissez un seul mode de lancement.
+Sous Windows x64, extrayez le ZIP dans un dossier accessible en écriture. Filiroh fonctionne sans installation avec WebView2 Runtime. Le runtime C de Visual Studio est lié statiquement. L’exécutable Windows 0.6.7 ne porte pas de signature Authenticode. Fermez la version précédente puis choisissez un seul mode de lancement.
 
 - **Filiroh.exe** retrouve le profil habituel dans `%LOCALAPPDATA%\Filiroh`.
 - **Filiroh-Portable.cmd** utilise un profil distinct dans le sous-dossier `Profil`, y compris les préférences et, par défaut, les fichiers reçus dans `Profil\Reçus`. La protection Windows de la clé privée lie le profil au compte Windows de ce PC. Pour mettre à jour le mode portable manuellement, remplacez les fichiers du programme au même emplacement et conservez `Profil`. Partagez uniquement le ZIP d’origine.
 
 Sous Android, installez l’APK sur le téléphone. Pour l’associer à votre PC, ouvrez **Mon identifiant** sur un appareil, puis **Ajouter un ami** sur l’autre. Acceptez la demande sur le premier appareil. Gardez les deux applications ouvertes pendant les transferts. Les contacts et historiques sont propres à chaque appareil.
 
-Les versions Android et Windows 0.6.6 échangent entre elles et avec les versions 0.6.2 à 0.6.5. Deux téléphones peuvent aussi se joindre directement, sans lancer Filiroh sur un PC. Pour chaque dossier envoyé, Filiroh peut réutiliser jusqu’à 4 Mio de petits fichiers déjà vérifiés. Les discussions longues actualisent uniquement la partie de l’historique qui a changé. En arrière-plan, Android suspend les actualisations de l’interface et Windows suit uniquement les non-lus.
+Si une ancienne version Android a enregistré une copie vide, retrouvez la pièce jointe marquée **Reçu** dans Filiroh après la mise à jour. Touchez de nouveau **Enregistrer** et choisissez **Téléchargements / Filiroh** sur Android 10 ou plus récent. La copie vide précédente reste inchangée.
+
+Les versions Android et Windows 0.6.7 échangent entre elles et avec les versions 0.6.2 à 0.6.6. Deux téléphones peuvent aussi se joindre directement, sans lancer Filiroh sur un PC. Pour chaque dossier envoyé, Filiroh peut réutiliser jusqu’à 4 Mio de petits fichiers déjà vérifiés. Les discussions longues actualisent uniquement la partie de l’historique qui a changé. En arrière-plan, Android suspend les actualisations de l’interface et Windows suit uniquement les non-lus.
 
 Dans le mode réseau local, Android privilégie le Wi-Fi si une autre interface dispose du même préfixe réseau. Les deux versions reportent la prise en compte des interfaces supplémentaires pendant un transfert lorsque les interfaces précédentes restent disponibles. La disparition d’une adresse peut interrompre le transfert. Utilisez **Reprendre** après reconnexion.
 
@@ -39,7 +41,7 @@ Au démarrage, la recherche fonctionne en arrière-plan. Sans connexion, vous po
 2. Terminez ou suspendez les transferts de fichiers, puis cliquez sur **Installer…**. Le paquet est vérifié une seconde fois avant installation.
 3. **Windows** remplace les quatre fichiers du programme après confirmation et redémarre avec le même profil. **Android** peut demander d’autoriser Filiroh à installer des applications. Revenez dans Filiroh après cette autorisation et confirmez la mise à jour dans la fenêtre du système. Rouvrez l’application si nécessaire.
 
-Depuis la 0.6.5, vous pouvez passer à la 0.6.6 directement avec ces boutons. La version 0.6.4 ouvre encore la page GitHub. Installez la 0.6.6 une première fois manuellement pour accéder à ces commandes. En cas d’échec de la vérification d’intégrité, relancez la recherche avant de retenter le téléchargement.
+Depuis la 0.6.5, vous pouvez passer à la 0.6.7 directement avec ces boutons. La version 0.6.4 ouvre encore la page GitHub. Installez la 0.6.7 une première fois manuellement pour accéder à ces commandes. En cas d’échec de la vérification d’intégrité, relancez la recherche avant de retenter le téléchargement.
 
 ### Fichiers, dossiers et préférences
 
@@ -121,7 +123,7 @@ cargo test --release --locked -- --include-ignored
 python Livrer.py
 ```
 
-Le script `Livrer.py` produit localement l’application `dist/Filiroh-0.6.6/Filiroh.exe`, son lanceur `Filiroh-Portable.cmd`, les archives `dist/Filiroh-Windows-x64.zip` et `dist/Filiroh-sources.zip` et leurs empreintes dans `dist/SHA256.txt`. Le ZIP Windows inclut uniquement le programme, le lanceur, le guide et les notices.
+Le script `Livrer.py` produit localement l’application `dist/Filiroh-0.6.7/Filiroh.exe`, son lanceur `Filiroh-Portable.cmd`, les archives `dist/Filiroh-Windows-x64.zip` et `dist/Filiroh-sources.zip` et leurs empreintes dans `dist/SHA256.txt`. Le ZIP Windows inclut uniquement le programme, le lanceur, le guide et les notices.
 
 Le test d’interface `node examples/maj.cjs` utilise Playwright et Chromium avec des réponses simulées. Les tests Rust vérifient le filtrage par plateforme, les numéros de version et le mode local. L’option `--include-ignored` ajoute une requête réelle au dépôt public.
 

@@ -1,6 +1,6 @@
 # Filiroh sur Android
 
-Filiroh 0.6.6 échange des messages, fichiers et dossiers entre appareils Android et avec Filiroh Windows 0.6.2 à 0.6.6. Chaque installation a son identifiant et son historique. Vous pouvez ajouter votre propre PC comme ami ou rejoindre une discussion existante sur le téléphone. Les listes de diffusion et leurs sous-groupes restent propres à chaque appareil.
+Filiroh 0.6.7 échange des messages, fichiers et dossiers entre appareils Android et avec Filiroh Windows 0.6.2 à 0.6.7. Chaque installation a son identifiant et son historique. Vous pouvez ajouter votre propre PC comme ami ou rejoindre une discussion existante sur le téléphone. Les listes de diffusion et leurs sous-groupes restent propres à chaque appareil.
 
 ## Relier deux téléphones Android
 
@@ -13,8 +13,8 @@ Pour une connexion locale fiable, mettez à jour les deux téléphones. Si plusi
 
 ## Première connexion au PC
 
-1. Sur un téléphone Android 8 ou plus récent, 64 bits ARM64 ou x86-64, copiez et ouvrez **Filiroh-Android-0.6.6.apk**. Si Android le demande, autorisez l’installation pour l’application qui ouvre cet APK. Retirez ensuite cette autorisation. Gardez le composant Android System WebView à jour.
-2. Sur Windows, ouvrez **Filiroh.exe**. Extrayez le ZIP Windows avant de lancer le programme. Fermez la version précédente avant de lancer la 0.6.6.
+1. Sur un téléphone Android 8 ou plus récent, 64 bits ARM64 ou x86-64, copiez et ouvrez **Filiroh-Android-0.6.7.apk**. Si Android le demande, autorisez l’installation pour l’application qui ouvre cet APK. Retirez ensuite cette autorisation. Gardez le composant Android System WebView à jour.
+2. Sur Windows, ouvrez **Filiroh.exe**. Extrayez le ZIP Windows avant de lancer le programme. Fermez la version précédente avant de lancer la 0.6.7.
 3. Sur Android, choisissez un pseudo reconnaissable, par exemple « Léa mobile ». Sur le même Wi-Fi, sélectionnez **Réseau local uniquement** sur les deux appareils. Pour joindre un autre réseau, choisissez **Réseau local et Internet** des deux côtés.
 4. Appuyez sur **Ajouter un ami**. Sélectionnez l’autre appareil dans la liste de proximité. Si la liste est vide, ouvrez **Mon identifiant** sur le PC et utilisez son **code Wi-Fi** sur le téléphone. À distance, copiez l’identifiant seul. Utilisez un canal de confiance et comparez les identifiants avant d’accepter.
 5. Acceptez la demande sur le PC. Vérifiez la conversation en envoyant un premier message. Sous le nom du contact, **En direct** signale une connexion directe et **Relais Iroh** un trajet relayé.
@@ -25,7 +25,10 @@ Une box ou un Wi-Fi invité peut isoler les appareils. Si même le code Wi-Fi é
 
 - Le trombone ouvre le sélecteur Android. Dans une conversation privée, la validation du choix envoie la proposition au contact. Le bouton dossier permet de choisir une arborescence et de confirmer son partage sans ZIP. Android peut restreindre le choix de certains dossiers système.
 - Sur le PC, glissez les fichiers ou dossiers dans la zone de rédaction. Sur le téléphone, touchez **Accepter** pour démarrer la réception. La progression et le débit apparaissent sur la pièce jointe. Après une interruption, rouvrez Filiroh et utilisez **Reprendre**.
-- Android garde les réceptions dans le stockage privé de Filiroh. **Enregistrer** ou **Enregistrer le dossier** crée une copie à l’emplacement choisi. **Partager** confie la lecture du fichier à l’application sélectionnée. L’export nécessite la place pour cette copie supplémentaire.
+- Quand la pièce jointe indique **Reçu**, touchez **Enregistrer**. Sur Android 10 ou plus récent, choisissez **Téléchargements / Filiroh** pour retrouver la copie dans l’application Fichiers, ou **Choisir l’emplacement…** pour choisir le nom et le dossier. Sur Android 8 et 9, le sélecteur s’ouvre directement.
+- Si une ancienne version a créé une copie de 0 Ko pour un fichier non vide, installez la mise à jour sans désinstaller Filiroh. Retrouvez le message et enregistrez à nouveau le fichier depuis la conversation. Vérifiez la taille de la nouvelle copie avant de supprimer la copie vide. Le correspondant peut être hors ligne.
+- **Enregistrer le dossier** ouvre le sélecteur Android. Sélectionnez par exemple **Documents**, puis autorisez l’accès à ce dossier. Filiroh y recrée l’arborescence. Si Android refuse la racine de Téléchargements, choisissez un sous-dossier.
+- Filiroh garde l’original dans son stockage privé. L’enregistrement nécessite de la place pour une copie supplémentaire. **Partager** permet de confier la lecture du fichier à l’application sélectionnée.
 - Pour servir les fichiers après une interruption, Android importe une copie privée des éléments sélectionnés. Prévoyez cet espace sur le téléphone. Les sélections inutilisées ou dont tous les transferts privés sont terminés sont nettoyées au prochain démarrage du moteur. Une discussion de groupe garde sa copie disponible tant que le partage est actif.
 - Les appareils doivent rester joignables. Gardez Filiroh au premier plan sur le téléphone pendant un transfert. Cette version ne propose ni service permanent ni notifications de réception lorsque le système suspend l’application.
 - **Avant une désinstallation**, exportez les fichiers à conserver. La désinstallation ou l’effacement des données supprime l’identité, les contacts, l’historique et les fichiers privés. Le coffre de clés Android protège la clé privée Iroh. L’historique et les pièces jointes restent dans le stockage de l’application sans chiffrement supplémentaire par Filiroh.
@@ -36,7 +39,7 @@ Appuyez sur votre pseudo, puis sur **À propos**. **Vérifier sur GitHub** relan
 
 À partir de la 0.6.5, appuyez sur **Télécharger** dans l’avis de mise à jour ou dans **À propos**. Une fois le téléchargement vérifié, choisissez **Installer…**, puis **Continuer sur Android**. Si Android demande l’autorisation d’installer des applications depuis Filiroh, accordez-la pour cette installation et revenez à Filiroh. Confirmez la mise à jour dans la fenêtre système. Vous pouvez ensuite retirer cette autorisation dans les réglages Android.
 
-La 0.6.4 exige encore une installation manuelle de la 0.6.6. Gardez l’application installée pour conserver vos données. Si le système signale une signature incompatible, vérifiez l’origine de la version déjà installée. Les APK publics et les versions de développement utilisent des clés différentes.
+La 0.6.4 exige encore une installation manuelle de la 0.6.7. Gardez l’application installée pour conserver vos données. Si le système signale une signature incompatible, vérifiez l’origine de la version déjà installée. Les APK publics et les versions de développement utilisent des clés différentes.
 
 ## Construire sur Windows
 

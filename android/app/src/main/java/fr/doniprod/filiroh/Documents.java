@@ -2,16 +2,22 @@ package fr.doniprod.filiroh;
 
 import android.content.ClipData;
 import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
@@ -62,6 +68,15 @@ final class Documents {
             throw new IOException("Sélection Android invalide.");
         }
         return uri;
+    }
+
+    static Uri resultUri(Intent data) throws IOException {
+        Uri uri = data == null ? null : data.getData();
+        if (uri == null && data != null) {
+            ClipData clip = data.getClipData();
+            if (clip != null && clip.getItemCount() == 1) uri = clip.getItemAt(0).getUri();
+        }
+        return document(uri);
     }
 
     private static Uri root(Uri tree) throws IOException {
@@ -259,15 +274,20 @@ final class Documents {
     // Le moteur ne publie que des fichiers ou dossiers de premier niveau.
     static File received(Context context, File source, boolean folder) throws IOException {
         File root = new File(context.getFilesDir(), "Recus");
-        String lower = source.getName().toLowerCase(Locale.ROOT);
-        if (!root.equals(source.getAbsoluteFile().getParentFile())
+        // Android peut désigner les mêmes données par /data/data et /data/user/0.
+        // Comparer les deux parents résolus, puis ouvrir depuis notre propre racine.
+        File parent = source.getParentFile();
+        File local = new File(root, source.getName());
+        String lower = local.getName().toLowerCase(Locale.ROOT);
+        if (!source.isAbsolute() || parent == null || lower.isEmpty()
+                || lower.equals(".") || lower.equals("..")
                 || (lower.startsWith(".filiroh-") && lower.endsWith(".part"))
-                || Files.isSymbolicLink(root.toPath()) || Files.isSymbolicLink(source.toPath())
-                || !source.getCanonicalFile().getParentFile().equals(root.getCanonicalFile())
-                || !(folder ? source.isDirectory() : source.isFile())) {
+                || Files.isSymbolicLink(root.toPath()) || Files.isSymbolicLink(local.toPath())
+                || !root.getCanonicalFile().equals(parent.getCanonicalFile())
+                || !(folder ? local.isDirectory() : local.isFile())) {
             throw new IOException("Cet élément reçu n’est plus disponible.");
         }
-        return source;
+        return local;
     }
 
     static Intent shareFile(Context context, File source) throws IOException {
@@ -283,6 +303,36 @@ final class Documents {
     static void exportFile(Context context, File source, Uri destination) throws IOException {
         Documents exporter = new Documents(context, context.getFilesDir());
         exporter.writeFile(received(context, source, false), document(destination));
+    }
+
+    // La copie ne devient visible qu'après fermeture et contrôle du fichier.
+    // Seule l'entrée que nous venons de créer peut être supprimée en cas d'échec.
+    static void exportDownloads(Context context, File source) throws IOException {
+        if (Build.VERSION.SDK_INT < 29) throw new IOException("Utilisez le sélecteur de fichiers Android.");
+        File file = received(context, source, false);
+        Documents exporter = new Documents(context, context.getFilesDir());
+        ContentResolver resolver = exporter.resolver;
+        ContentValues info = new ContentValues();
+        info.put(MediaStore.Downloads.DISPLAY_NAME, file.getName());
+        info.put(MediaStore.Downloads.MIME_TYPE, mime(file.getName()));
+        info.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Filiroh");
+        info.put(MediaStore.Downloads.IS_PENDING, 1);
+        Uri destination = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, info);
+        if (destination == null) throw new IOException("Impossible de créer le fichier dans Téléchargements.");
+        try {
+            long expected = exporter.copyFile(file, destination);
+            // Tant que IS_PENDING vaut 1, la colonne SIZE peut encore valoir zéro.
+            try (ParcelFileDescriptor fd = resolver.openFileDescriptor(destination, "r")) {
+                if (fd == null || fd.getStatSize() != expected) throw incomplete();
+            }
+            info.clear();
+            info.put(MediaStore.Downloads.IS_PENDING, 0);
+            if (resolver.update(destination, info, null, null) != 1) throw incomplete();
+        } catch (IOException | RuntimeException error) {
+            try { resolver.delete(destination, null, null); }
+            catch (RuntimeException cleanup) { error.addSuppressed(cleanup); }
+            throw error;
+        }
     }
 
     static void exportTree(Context context, File source, Uri targetTree) throws IOException {
@@ -328,12 +378,43 @@ final class Documents {
         }
     }
 
-    private void writeFile(File source, Uri destination) throws IOException {
+    private OutputStream openDestination(Uri destination) throws IOException {
+        try {
+            return resolver.openOutputStream(destination, "wt");
+        } catch (FileNotFoundException | IllegalArgumentException | UnsupportedOperationException rejected) {
+            // Certains fournisseurs acceptent uniquement le mode standard. Ne
+            // réessayer qu'à l'ouverture, jamais après le début de l'écriture.
+            return resolver.openOutputStream(destination, "w");
+        }
+    }
+
+    private long copyFile(File source, Uri destination) throws IOException {
+        long size = Files.size(source.toPath());
         try (InputStream in = Files.newInputStream(source.toPath());
-             OutputStream out = resolver.openOutputStream(destination, "wt")) {
+             OutputStream out = openDestination(destination)) {
             String error = "Le fichier reçu a changé pendant l’export.";
-            long size = source.length();
             if (copy(in, out, size, error) != size) throw new IOException(error);
         }
+        return size;
+    }
+
+    private static IOException incomplete() {
+        return new IOException("Copie incomplète. L’original reste dans Filiroh. Essayez un autre emplacement.");
+    }
+
+    private void writeFile(File source, Uri destination) throws IOException {
+        long expected = copyFile(source, destination);
+        // Les fournisseurs distants ou accessibles en écriture seule ne
+        // communiquent pas toujours de taille. Dans ce cas le flux fait foi.
+        long actual = -1;
+        try (Cursor c = resolver.query(destination, new String[]{OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int index = c.getColumnIndex(OpenableColumns.SIZE);
+                if (index >= 0 && !c.isNull(index)) actual = c.getLong(index);
+            }
+        } catch (SecurityException | IllegalArgumentException | UnsupportedOperationException ignored) {
+            return;
+        }
+        if (actual >= 0 && actual != expected) throw incomplete();
     }
 }

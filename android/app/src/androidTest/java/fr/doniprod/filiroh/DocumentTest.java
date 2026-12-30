@@ -44,6 +44,8 @@ final class DocumentTest {
                 @Override public File getFilesDir() { return files; }
                 @Override public File getCacheDir() { return cache; }
             };
+            selectionResult();
+            receivedPaths(isolated, root);
             sharing(target, isolated);
             if (Build.VERSION.SDK_INT >= 29) {
                 selection(isolated, Files.createDirectory(root.resolve("saf")));
@@ -153,6 +155,34 @@ final class DocumentTest {
         return result;
     }
 
+    private static void selectionResult() throws IOException {
+        Uri expected = DocumentsContract.buildDocumentUri(AUTHORITY, "Sortie/été.txt");
+        check(expected.equals(Documents.resultUri(new Intent().setData(expected))), "URI principale perdue");
+        Intent single = new Intent();
+        single.setClipData(ClipData.newRawUri("test", expected));
+        check(expected.equals(Documents.resultUri(single)), "URI unique dans ClipData perdue");
+        rejected("Plusieurs destinations acceptées", () ->
+                Documents.resultUri(multiple("Sortie/a.txt", "Sortie/b.txt")));
+    }
+
+    private static void receivedPaths(Context isolated, Path root) throws IOException {
+        Path files = isolated.getFilesDir().toPath();
+        Path inbox = Files.createDirectory(files.resolve("Recus"));
+        Path source = Files.write(inbox.resolve("original.bin"), FIRST);
+        // Android peut présenter la racine privée sous un autre chemin que celui du moteur.
+        File alias = Files.createSymbolicLink(root.resolve("alias-prive"), files).toFile();
+        Context viaAlias = new ContextWrapper(isolated) {
+            @Override public File getFilesDir() { return alias; }
+        };
+        File canonical = source.toFile().getCanonicalFile();
+        File valid = Documents.received(viaAlias, canonical, false);
+        check(valid.getCanonicalFile().equals(canonical), "Chemin canonique du fichier reçu perdu");
+        Path link = Files.createSymbolicLink(inbox.resolve("lien.bin"), source);
+        rejected("Lien symbolique accepté en réception", () ->
+                Documents.received(isolated, link.toFile(), false));
+        verify(source, FIRST);
+    }
+
     private static void verifyTree(Path dir) throws IOException {
         verify(dir.resolve("notes.txt"), FIRST);
         verify(dir.resolve("Été/notes.txt"), SECOND);
@@ -187,7 +217,7 @@ final class DocumentTest {
         Uri tree = DocumentsContract.buildTreeDocumentUri(AUTHORITY, "Source");
         Path imported = new File(Documents.importTree(context, tree, outbox)).toPath();
         verifyTree(imported);
-        Path inbox = Files.createDirectory(context.getFilesDir().toPath().resolve("Recus"));
+        Path inbox = Files.createDirectories(context.getFilesDir().toPath().resolve("Recus"));
         Path received = Files.move(imported, inbox.resolve("Source"));
         Path destination = Files.createDirectory(saf.resolve("Sortie"));
         Path attachment = Files.write(inbox.resolve("pièce jointe.txt"), SECOND);
@@ -198,6 +228,20 @@ final class DocumentTest {
         verify(attachment, SECOND);
         rejected("Export accepté hors de Recus", () -> Documents.exportFile(context, new File(files[0]), saveAs));
         verify(saved, SECOND);
+        Path empty = Files.createFile(inbox.resolve("vide.bin"));
+        Documents.exportFile(context, empty.toFile(), saveAs);
+        verify(saved, new byte[0]);
+        Path fallback = Files.createFile(destination.resolve("simple.txt"));
+        Documents.exportFile(context, attachment.toFile(),
+                DocumentsContract.buildDocumentUri(AUTHORITY, "Sortie/simple.txt"));
+        check(provider.rejectedTruncate && provider.simpleWrites == 1, "Repli de wt vers w incorrect");
+        verify(fallback, SECOND);
+        Files.createFile(destination.resolve("incomplet.txt"));
+        Uri incomplete = DocumentsContract.buildDocumentUri(AUTHORITY, "Sortie/incomplet.txt");
+        rejected("Copie tronquée annoncée comme terminée", () ->
+                Documents.exportFile(context, attachment.toFile(), incomplete));
+        check(provider.reportedTruncation, "Taille de la copie absente du contrôle final");
+        verify(attachment, SECOND);
         Files.createDirectory(destination.resolve("Source"));
         Path old = Files.write(destination.resolve("Source/existant.txt"), FIRST);
         Documents.exportTree(context, received.toFile(), DocumentsContract.buildTreeDocumentUri(AUTHORITY, "Sortie"));
@@ -225,6 +269,9 @@ final class DocumentTest {
     /** Chaque identifiant est un chemin relatif à la racine éphémère. */
     private static final class TestProvider extends DocumentsProvider {
         private final Path root;
+        private boolean rejectedTruncate;
+        private int simpleWrites;
+        private boolean reportedTruncation;
         TestProvider(Path root) { this.root = root; }
         @Override public boolean onCreate() { return true; }
         @Override public Cursor queryRoots(String[] projection) {
@@ -252,6 +299,11 @@ final class DocumentTest {
                     case Document.COLUMN_MIME_TYPE: row.add(folder ? Document.MIME_TYPE_DIR : "application/octet-stream"); break;
                     case Document.COLUMN_SIZE:
                         if (folder || id.contains("/Été/")) row.add(null);
+                        else if (id.equals("Sortie/incomplet.txt") && file.toFile().length() > 0) {
+                            // Le fournisseur annonce un octet manquant après la fermeture du flux.
+                            reportedTruncation = true;
+                            row.add(file.toFile().length() - 1);
+                        }
                         else row.add(file.toFile().length() + (id.equals("tronqué.bin") ? 1 : 0));
                         break;
                     default: row.add(null);
@@ -260,7 +312,9 @@ final class DocumentTest {
         }
 
         @Override public Cursor queryDocument(String id, String[] projection) throws FileNotFoundException {
-            MatrixCursor cursor = new MatrixCursor(projection);
+            MatrixCursor cursor = new MatrixCursor(projection != null ? projection : new String[]{
+                    Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE,
+                    Document.COLUMN_SIZE, Document.COLUMN_FLAGS});
             add(cursor, path(id));
             return cursor;
         }
@@ -276,7 +330,16 @@ final class DocumentTest {
 
         @Override public ParcelFileDescriptor openDocument(String id, String mode, CancellationSignal signal)
                 throws FileNotFoundException {
-            check("r".equals(mode) || "wt".equals(mode), "Mode de copie incorrect — " + mode);
+            if (id.equals("Sortie/simple.txt") && !"r".equals(mode)) {
+                if ("wt".equals(mode)) {
+                    rejectedTruncate = true;
+                    throw new FileNotFoundException("Ce fournisseur accepte uniquement le mode w.");
+                }
+                check(rejectedTruncate && "w".equals(mode), "Le mode wt doit être essayé en premier");
+                simpleWrites++;
+            } else {
+                check("r".equals(mode) || "wt".equals(mode), "Mode de copie incorrect — " + mode);
+            }
             return ParcelFileDescriptor.open(path(id).toFile(), ParcelFileDescriptor.parseMode(mode));
         }
 

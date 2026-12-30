@@ -2,6 +2,7 @@ package fr.doniprod.filiroh;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
@@ -36,6 +37,7 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://filiroh.invalid";
     private static final int PICK = 42;
+    private static final String EXPORT_NAME = "filiroh.export.name";
     private static final ExecutorService COMMANDS = Executors.newSingleThreadExecutor();
     private static final ExecutorService COPIES = Executors.newSingleThreadExecutor();
     private static final ExecutorService UPDATES = Executors.newSingleThreadExecutor();
@@ -49,6 +51,13 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        // Android peut recréer l'activité pendant que le sélecteur est ouvert.
+        // Ne pas réutiliser l'identifiant de requête de l'ancienne WebView.
+        String name = saved == null ? null : saved.getString(EXPORT_NAME);
+        if (name != null && !name.isEmpty() && name.equals(new File(name).getName())
+                && !".".equals(name) && !"..".equals(name)) {
+            exporting = new File(new File(getFilesDir(), "Recus"), name);
+        }
         FrameLayout screen = new FrameLayout(this);
         screen.setBackgroundColor(Color.rgb(16, 87, 80));
         if (Build.VERSION.SDK_INT >= 30) {
@@ -154,6 +163,11 @@ public final class MainActivity extends Activity {
         super.onStop();
     }
 
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        if (exporting != null) state.putString(EXPORT_NAME, exporting.getName());
+    }
+
     @Override public void onDestroy() {
         installer.close();
         if (page != null) {
@@ -240,11 +254,10 @@ public final class MainActivity extends Activity {
             case "reveal": case "room_reveal":
                 JSONArray response = new JSONArray(Bridge.command(request.toString()));
                 if (!response.isNull(1)) { reply(request, response.toString()); return; }
-                File received = new File(response.getString(0)).getCanonicalFile();
-                File downloads = new File(getFilesDir(), "Recus").getCanonicalFile();
-                if (!received.toPath().startsWith(downloads.toPath()) || downloads.equals(received))
-                    throw new IOException("Élément inaccessible.");
-                if (received.isDirectory() || request.optBoolean("save")) choose(request, received);
+                File path = new File(response.getString(0));
+                File received = Documents.received(this, path, path.isDirectory());
+                if (received.isDirectory()) choose(request, received);
+                else if (request.optBoolean("save")) saveFile(request, received);
                 else launchExternal(request, Documents.shareFile(this, received));
                 return;
             case "offer": case "group_send": case "room_send":
@@ -274,10 +287,62 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void saveFile(JSONObject request, File source) {
+        if (Build.VERSION.SDK_INT < 29) {
+            choose(request, source);
+            return;
+        }
+        runOnUiThread(() -> {
+            if (page == null || isFinishing()) return;
+            new AlertDialog.Builder(this)
+                    .setTitle("Enregistrer le fichier")
+                    .setItems(new String[]{"Téléchargements / Filiroh", "Choisir l’emplacement…"},
+                            (dialog, index) -> {
+                                if (index == 0) export(request, source, null);
+                                else choose(request, source);
+                            })
+                    .setNegativeButton("Annuler", (dialog, which) -> reply(request, "[null,null]"))
+                    .setOnCancelListener(dialog -> reply(request, "[null,null]"))
+                    .show();
+        });
+    }
+
+    private void export(JSONObject request, File source, Intent result) {
+        COPIES.execute(() -> {
+            String success;
+            try {
+                if (result == null && Build.VERSION.SDK_INT >= 29) {
+                    Documents.exportDownloads(this, source);
+                    success = "Fichier enregistré dans Téléchargements / Filiroh.";
+                } else if (source.isDirectory()) {
+                    Documents.exportTree(this, source, Documents.resultUri(result));
+                    success = "Dossier enregistré.";
+                } else {
+                    Documents.exportFile(this, source, Documents.resultUri(result));
+                    success = "Fichier enregistré.";
+                }
+            } catch (Exception e) {
+                IOException failure = new IOException(e instanceof SecurityException
+                        ? "Écriture refusée. Choisissez un autre emplacement. L’original reste dans Filiroh."
+                        : e instanceof IOException ? message(e)
+                        : "Enregistrement impossible. Vérifiez l’espace libre ou choisissez un autre emplacement.", e);
+                runOnUiThread(() -> {
+                    if (request != null && page != null) error(request, failure);
+                    else Toast.makeText(getApplicationContext(), message(failure), Toast.LENGTH_LONG).show();
+                });
+                return;
+            }
+            runOnUiThread(() -> {
+                Toast.makeText(getApplicationContext(), success, Toast.LENGTH_LONG).show();
+                if (request != null) reply(request, "[null,null]");
+            });
+        });
+    }
+
     private void choose(JSONObject request, File source) {
         runOnUiThread(() -> {
             if (page == null) return;
-            if (pending != null) {
+            if (pending != null || exporting != null) {
                 error(request, new IOException("Une sélection est déjà en cours."));
                 return;
             }
@@ -306,26 +371,21 @@ public final class MainActivity extends Activity {
             installer.afterSettings();
             return;
         }
-        if (code != PICK || pending == null) return;
+        if (code != PICK || (pending == null && exporting == null)) return;
         JSONObject request = pending;
         File source = exporting;
         pending = null;
         exporting = null;
         if (result != RESULT_OK || data == null) {
-            reply(request, "[null,null]");
+            if (request != null) reply(request, "[null,null]");
+            return;
+        }
+        if (source != null) {
+            export(request, source, data);
             return;
         }
         COPIES.execute(() -> {
             try {
-                if (source != null) {
-                    boolean directory = source.isDirectory();
-                    if (directory) Documents.exportTree(this, source, data.getData());
-                    else Documents.exportFile(this, source, data.getData());
-                    runOnUiThread(() -> Toast.makeText(this, directory ? "Dossier enregistré." :
-                            "Fichier enregistré.", Toast.LENGTH_SHORT).show());
-                    reply(request, "[null,null]");
-                    return;
-                }
                 String cmd = request.getString("cmd");
                 if ("choose_photo".equals(cmd)) {
                     File photo = Documents.importPhoto(this, data.getData());
